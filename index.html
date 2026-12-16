@@ -884,7 +884,7 @@ function renderStories(){
     const media = s.add ? '<div class="tile '+ME.color+'" style="font-size:40px">+</div>'
       : s.img ? '<img src="'+s.img+'" alt="'+esc(s.alt||"")+'" loading="lazy" />'
       : '<div class="tile '+s.color+'">'+s.tile+'</div>';
-    return '<button class="story" data-story="'+i+'" aria-label="Story from '+p.name+'">'+
+    return '<button class="story" data-story="'+i+'" aria-label="Story from '+esc(p.name)+'">'+
       '<span class="frame">'+media+avatarHTML(p,"av-34")+(s.add?'<span class="add-badge">+</span>':"")+'</span>'+
       '<span class="s-name">'+(s.add?"Your story":p.name.split(" ")[0])+'</span></button>';
   }).join("");
@@ -934,7 +934,7 @@ function sortedPosts(list){
 }
 function commentHTML(c){
   const p = c.who==="me" ? ME : PEOPLE[c.who];
-  return '<div class="comment">'+avatarHTML(p,"av-34")+'<div class="bubble"><b>'+p.name+'</b><p>'+esc(c.text)+'</p></div></div>';
+  return '<div class="comment">'+avatarHTML(p,"av-34")+'<div class="bubble"><b>'+esc(p.name)+'</b><p>'+esc(c.text)+'</p></div></div>';
 }
 function commentLabel(n){ return n+(n===1?" comment":" comments"); }
 function likeLabel(n){ return n+(n===1?" like":" likes"); }
@@ -944,7 +944,7 @@ function postHTML(p){
     : p.rel==="page" ? '<span class="tag-pill">Page</span>' : "";
   return '<article class="card post" data-post="'+p.id+'">'+
     '<div class="post-head">'+avatarHTML(person,"av-48")+
-      '<div class="who"><b>'+person.name+'</b>'+
+      '<div class="who"><b>'+esc(person.name)+'</b>'+
       '<div class="meta"><span>'+timeLabel(p.mins)+' ago</span>·<span>'+(p.sponsored?"Sponsored":p.audience)+'</span>'+rel+'</div></div>'+
     '</div>'+
     '<p class="post-text">'+esc(p.text)+'</p>'+
@@ -1086,7 +1086,7 @@ function runSearch(){
   const listings = LISTINGS.filter(l=>l.title.toLowerCase().includes(q) || l.cat.toLowerCase().includes(q));
   let html = "";
   if(people.length) html += '<div class="sr-section"><h3>People & pages</h3><div class="card" style="padding:6px 14px">'+
-    people.map(k=>'<div class="person-row">'+avatarHTML(PEOPLE[k],"av-40")+'<div class="who"><b>'+PEOPLE[k].name+'</b><span>'+PEOPLE[k].sub+'</span></div><button class="btn btn-ghost btn-sm" data-follow="'+k+'">Follow</button></div>').join("")+'</div></div>';
+    people.map(k=>'<div class="person-row">'+avatarHTML(PEOPLE[k],"av-40")+'<div class="who"><b>'+esc(PEOPLE[k].name)+'</b><span>'+esc(PEOPLE[k].sub)+'</span></div><button class="btn btn-ghost btn-sm" data-follow="'+k+'">Follow</button></div>').join("")+'</div></div>';
   if(posts.length) html += '<div class="sr-section"><h3>Posts</h3>'+posts.map(postHTML).join("")+'</div>';
   if(groups.length) html += '<div class="sr-section"><h3>Communities</h3><div class="grid2">'+groups.map(groupHTML).join("")+'</div></div>';
   if(listings.length) html += '<div class="sr-section"><h3>Marketplace</h3><div class="shop-grid">'+listings.map(listingHTML).join("")+'</div></div>';
@@ -1385,7 +1385,7 @@ function renderSuggestions(){
   document.getElementById("suggestList").innerHTML = SUGGESTIONS.map(s=>{
     const p = PEOPLE[s.who];
     const on = following.has(s.who);
-    return '<div class="person-row">'+avatarHTML(p,"av-40")+'<div class="who"><b>'+p.name+'</b><span>'+s.note+'</span></div>'+
+    return '<div class="person-row">'+avatarHTML(p,"av-40")+'<div class="who"><b>'+esc(p.name)+'</b><span>'+esc(s.note)+'</span></div>'+
       '<button class="btn '+(on?"btn-ghost":"btn-brand")+' btn-sm" data-follow="'+s.who+'">'+(on?"Following":"Follow")+'</button></div>';
   }).join("");
 }
@@ -1417,5 +1417,13 @@ renderSuggestions();
 updateBadges();
 if(window.innerWidth >= 760){ document.getElementById("chatWrap").classList.add("open"); }
 </script>
+
+<!-- NEXT real backend (phase 1): Supabase Auth + shared posts.
+     next-config.js holds the project URL + publishable key (public by design;
+     RLS protects the data). Never add a secret/service-role key here. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="next-config.js"></script>
+<script src="next-supabase.js"></script>
+<script src="next-live.js"></script>
 </body>
 </html>

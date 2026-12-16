@@ -1,0 +1,1 @@
+window.NEXT_SUPABASE={url:"https://ildhykhbzddbhkeyaumz.supabase.co",publishableKey:"sb_publishable_E6MLVUNsK3zdtofnkRWZUQ_Am8m59gp"};
