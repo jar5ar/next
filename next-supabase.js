@@ -210,21 +210,33 @@
         var ids = rows.map(function (p) { return p.id; });
         var commentsQ = ids.length
           ? db.from("comments")
-              .select("id,post_id,author_id,body,created_at," +
-                      "profiles!comments_author_id_fkey(display_name,username,color)")
+              .select("id,post_id,author_id,body,created_at")
               .in("post_id", ids).is("deleted_at", null)
               .order("created_at", { ascending: true })
           : Promise.resolve({ data: [] });
         return commentsQ.then(function (cr) {
           if (cr.error) throw cr.error;
-          var byPost = {};
+          var authorIds = [];
           (cr.data || []).forEach(function (c) {
-            var pr = c.profiles || {};
-            rememberPerson(c.author_id, pr.display_name, pr.username, pr.color);
-            (byPost[c.post_id] = byPost[c.post_id] || []).push({
-              who: c.author_id === me.id ? "me" : c.author_id, text: c.body
-            });
+            if (authorIds.indexOf(c.author_id) < 0) authorIds.push(c.author_id);
           });
+          var profQ = authorIds.length
+            ? db.from("profiles").select("id,display_name,username,color")
+                .in("id", authorIds)
+            : Promise.resolve({ data: [] });
+          return profQ.then(function (pr2) {
+            (pr2.data || []).forEach(function (pr) {
+              rememberPerson(pr.id, pr.display_name, pr.username, pr.color);
+            });
+            var byPost = {};
+            (cr.data || []).forEach(function (c) {
+              (byPost[c.post_id] = byPost[c.post_id] || []).push({
+                who: c.author_id === me.id ? "me" : c.author_id, text: c.body
+              });
+            });
+            return byPost;
+          });
+        }).then(function (byPost) {
           POSTS.length = 0;
           rows.forEach(function (p) {
             rememberPerson(p.author_id, p.author_name, p.author_username, p.author_color);
@@ -233,7 +245,7 @@
               who: p.author_id === me.id ? "me" : p.author_id,
               rel: p.author_id === me.id ? "me" : "following",
               mins: minsAgo(p.created_at),
-              audience: "Public",
+              audience: (p.audience || "public").replace(/^./, function (c) { return c.toUpperCase(); }),
               text: p.body,
               img: /^https:\/\//.test(p.image_url || "") ? p.image_url : null,
               imgAlt: "",
@@ -326,12 +338,29 @@
       if (!text) return;
       var btn = document.getElementById("postBtn");
       btn.disabled = true;
-      db.from("posts").insert({ author_id: me.id, body: text.slice(0, 2000) })
+      var audEl = document.getElementById("nxAudience");
+      var audience = audEl ? audEl.value : "public";
+      var row = { author_id: me.id, body: text.slice(0, 2000),
+                  audience: audience };
+      db.from("posts").insert(row)
+        .then(function (r) {
+          // Before database update 004, audience is locked to public:
+          // retry honestly as public instead of failing the post.
+          if (r.error && audience !== "public" &&
+              /audience|check|column/i.test(r.error.message || "")) {
+            toast("Private audiences need database update 004 — posting public.");
+            return db.from("posts").insert(
+              { author_id: me.id, body: text.slice(0, 2000) });
+          }
+          return r;
+        })
         .then(function (r) {
           btn.disabled = false;
           if (r.error) return fail("Posting", r.error);
           box.value = "";
-          toast("Your post is live on NEXT — everybody can see it.");
+          toast(audience === "public"
+            ? "Your post is live on NEXT — everybody can see it."
+            : "Posted to " + audience + " only.");
           loadFeed();
         });
       return;

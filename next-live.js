@@ -613,7 +613,7 @@
         if (!ids.length) { convos = []; renderConvoList(); return; }
         return Promise.all([
           db.from("conversations").select("*").in("id", ids)
-            .order("last_at", { ascending: false }),
+            .order("last_message_at", { ascending: false }),
           db.from("conversation_members").select("conversation_id,user_id")
             .in("conversation_id", ids),
           db.from("messages").select("*").in("conversation_id", ids)
@@ -793,10 +793,10 @@
       groups = rs[0].data;
       $("#groupGrid").innerHTML = groups.length ? groups.map(function (g) {
         return "<div class='card group-card'><div class='group-top'>" +
-          "<span class='group-ico' style='background:" + escH(g.color) + "'>" +
+          "<span class='group-ico' style='background:" + escH(g.color || "#2451e6") + "'>" +
           icon("users") + "</span><div><h3>" + escH(g.name) + "</h3>" +
           "<span class='meta'>" + (counts[g.id] || 0) + " members</span></div>" +
-          "<span style='flex:1'></span><span class='privacy'>" + escH(g.privacy) +
+          "<span style='flex:1'></span><span class='privacy'>" + escH(g.is_private ? "Private" : "Public") +
           "</span></div><p>" + escH(g.description) + "</p>" +
           "<button class='btn " + (mine[g.id] ? "btn-ghost" : "btn-brand") +
           " btn-sm' data-nx-join='" + g.id + "'>" +
@@ -807,7 +807,7 @@
   }
 
   function loadMarket() {
-    return db.from("listings").select("*").eq("sold", false)
+    return db.from("listings").select("*").eq("status", "active")
       .order("created_at", { ascending: false }).limit(100)
       .then(function (r) {
         if (r.error) throw r.error;
@@ -816,15 +816,18 @@
           return "<button class='mode-tab" + (c === activeCat ? " active" : "") +
             "' data-nx-cat='" + escH(c) + "'>" + escH(c) + "</button>"; }).join("");
         var list = listings.filter(function (l) {
-          return activeCat === "All" || l.category === activeCat; });
+          return activeCat === "All" || l.category === activeCat; })
+          .sort(function (a, b) {
+            return (b.featured ? 1 : 0) - (a.featured ? 1 : 0); });
         $("#shopGrid").innerHTML = list.length ? list.map(function (l) {
           return "<div class='card listing'><div class='thumb'>" +
             (l.image_url ? "<img src='" + escH(l.image_url) + "' alt='' loading='lazy'>"
               : "<span class='tile' style='background:#2451e6;display:grid'>" +
                 icon("store") + "</span>") + "</div><div class='l-body'>" +
-            "<span class='price'>" + (+l.price === 0 ? "Free" : "$" + l.price) +
+            "<span class='price'>" + (l.featured ? "⭐ " : "") +
+            (Number(l.price_cents || 0) === 0 ? "Free" : "$" + (Number(l.price_cents) / 100)) +
             "</span><span class='l-title'>" + escH(l.title) + "</span>" +
-            "<span class='l-meta'>" + escH(l.category) + "<br>" +
+            "<span class='l-meta'>" + escH(l.category || "Services") + "<br>" +
             escH(l.location || "") + "</span>" +
             (l.seller_id === me.id
               ? "<button class='btn btn-ghost btn-sm' data-nx-sold='" + l.id +
@@ -851,7 +854,7 @@
           field("place", "Place", "placeholder='Philadelphia, PA'"),
           "Publish event", function (fd) {
             db.from("events").insert({ host_id: me.id,
-              title: fd.get("title"), place: fd.get("place"),
+              title: fd.get("title"), location: fd.get("place"),
               starts_at: new Date(fd.get("when")).toISOString() })
               .then(function (r) { if (r.error) throw r.error;
                 closeModal(); toast("Event published."); loadEvents(); })
@@ -876,7 +879,7 @@
           "<div class='event-body'><span class='date'>" +
           escH(d.toLocaleString([], { weekday: "short", month: "short",
             day: "numeric", hour: "numeric", minute: "2-digit" })) + "</span>" +
-          "<h3>" + escH(ev.title) + "</h3><p>" + escH(ev.place) + "</p><p>" +
+          "<h3>" + escH(ev.title) + "</h3><p>" + escH(ev.location || "") + "</p><p>" +
           (counts[ev.id + "going"] || 0) + " going · " +
           (counts[ev.id + "interested"] || 0) + " interested</p>" +
           "<div class='event-actions'>" +
@@ -1049,6 +1052,14 @@
       db.from("listings").select("*").ilike("title", like).limit(10)
     ]).then(function (rs) {
       rs.forEach(function (r) { if (r.error) throw r.error; });
+      if (window.NEXT_RANK_SEARCH) {
+        rs[0].data = window.NEXT_RANK_SEARCH(q, rs[0].data.map(function (p) {
+          return Object.assign({ name: p.display_name }, p); }));
+        rs[1].data = window.NEXT_RANK_SEARCH(q, rs[1].data);
+        rs[2].data = window.NEXT_RANK_SEARCH(q, rs[2].data.map(function (g) {
+          return Object.assign({ name: g.name }, g); }));
+        rs[3].data = window.NEXT_RANK_SEARCH(q, rs[3].data);
+      }
       remember(rs[0].data);
       var html = "";
       if (rs[0].data.length) html += "<div class='sr-section'><h3>People</h3>" +
@@ -1075,7 +1086,7 @@
       if (rs[3].data.length) html += "<div class='sr-section'><h3>Marketplace</h3>" +
         rs[3].data.map(function (l) {
           return "<div class='card' style='padding:14px;margin-bottom:10px'><b>" +
-            escH(l.title) + "</b> — " + (+l.price === 0 ? "Free" : "$" + l.price) +
+            escH(l.title) + "</b> — " + (Number(l.price_cents || 0) === 0 ? "Free" : "$" + (Number(l.price_cents) / 100)) +
             "<br><button class='btn btn-ghost btn-sm' data-nx-seller='" + l.id +
             "' style='margin-top:8px'>Message seller</button></div>"; }).join("") + "</div>";
       $("#searchResults").innerHTML = html ||
@@ -1135,7 +1146,13 @@
     if ((t = e.target.closest("[data-nx-convo]"))) {
       stop(e); openConvo(t.dataset.nxConvo); return; }
     if ((t = e.target.closest("[data-nx-msg]"))) {
-      stop(e); createConvo([t.dataset.nxMsg]); return; }
+      stop(e);
+      var targetId = t.dataset.nxMsg;
+      if (window.NEXT_MESSAGE_GATE)
+        window.NEXT_MESSAGE_GATE(targetId).then(function (ok) {
+          if (ok) createConvo([targetId]); });
+      else createConvo([targetId]);
+      return; }
     if ((t = e.target.closest("#createGroupBtn"))) {
       stop(e);
       modalForm("Create community",
@@ -1145,7 +1162,11 @@
         "<option>Private</option></select>",
         "Create group", function (fd) {
           db.from("groups").insert({ name: fd.get("name"),
-              description: fd.get("desc") || "", privacy: fd.get("privacy"),
+              slug: (fd.get("name") || "group").toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+                .slice(0, 40) + "-" + Math.random().toString(36).slice(2, 7),
+              description: fd.get("desc") || "",
+              is_private: fd.get("privacy") === "Private",
               owner_id: me.id }).select("*").single()
             .then(function (r) { if (r.error) throw r.error;
               return db.from("group_members")
@@ -1179,7 +1200,7 @@
     }
     if ((t = e.target.closest("[data-nx-sold]"))) {
       stop(e);
-      db.from("listings").update({ sold: true }).eq("id", t.dataset.nxSold)
+      db.from("listings").update({ status: "sold" }).eq("id", t.dataset.nxSold)
         .then(function (r) { if (r.error) throw r.error;
           toast("Marked sold."); loadMarket(); })
         .catch(function (err) { fail("Marking sold", err); });
@@ -1288,7 +1309,9 @@
       stop(e);
       db.from("listings").insert({ seller_id: me.id,
           title: $("#sellTitle").value.trim(),
-          price: parseFloat($("#sellPrice").value) || 0,
+          description: "",
+          price_cents: Math.round((parseFloat($("#sellPrice").value) || 0) * 100),
+          currency: "USD", status: "active",
           category: $("#sellCat").value,
           location: $("#sellLoc").value.trim() })
         .then(function (r) { if (r.error) throw r.error;
