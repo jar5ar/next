@@ -408,7 +408,8 @@
       "<p style='margin:0 0 10px;font-size:13.5px;color:var(--ink2)'>" +
       "Turn a photo + idea into a vertical video, right here. Free.</p>" +
       "<div class='field'><label>Your photo (optional)</label>" +
-      "<input type='file' id='nxGenImg' accept='image/*'></div>" +
+      "<input type='file' id='nxGenImg' accept='image/*'>" +
+      "<div id='nxGenPreview'></div></div>" +
       "<div class='field'><label>What should happen?</label>" +
       "<input id='nxGenPrompt' placeholder='e.g. motorcycle speeds toward camera at sunset'></div>" +
       "<div class='field-row'><div class='field'><label>Style</label>" +
@@ -427,6 +428,18 @@
     var composer = home.querySelector(".composer");
     home.insertBefore(card, composer ? composer.nextSibling : home.firstChild);
     $("#nxGenBtn").onclick = generateVideo;
+    $("#nxGenImg").onchange = function () {
+      var f = this.files && this.files[0], box = $("#nxGenPreview");
+      if (!f) { box.innerHTML = ""; genState(""); return; }
+      if (box.dataset.url) URL.revokeObjectURL(box.dataset.url);
+      var url = URL.createObjectURL(f); box.dataset.url = url;
+      box.innerHTML = "<img alt='Your chosen photo' src='" + url +
+        "' style='width:120px;height:160px;object-fit:cover;border-radius:12px;margin-top:8px'>" +
+        "<p class='nx-note'>Photo ready: " + escH(f.name) +
+        " — now tap Generate video.</p>";
+      genState("Photo ready — tap Generate video.");
+      $("#nxGenBtn").scrollIntoView({ block: "nearest" });
+    };
   }
 
   function genState(t) { var e = $("#nxGenState"); if (e) e.textContent = t; }
@@ -472,24 +485,40 @@
           if (typeof loadFeed === "function") { /* adapter realtime reloads */ }
         }).catch(function (e) { fail("Posting video", e); });
       };
-    }).catch(function (e) { fail("Video generator", e); genState(""); })
+    }).catch(function (e) { fail("Video generator", e);
+      genState("Could not make the video — try another photo.");
+      $("#nxGenOut").innerHTML = "<p class='nx-note'>" +
+        escH((e && e.message) || "Video failed") +
+        ". Try a JPG/PNG photo, or generate with words only.</p>"; })
       .then(function () { btn.disabled = false; });
   }
 
+  function fetchTimeout(url, opts, ms) {
+    if (!window.AbortController) return fetch(url, opts);
+    var ctl = new AbortController(), killer = setTimeout(function () {
+      ctl.abort(); }, ms || 10000);
+    opts = opts || {}; opts.signal = ctl.signal;
+    return fetch(url, opts).then(function (r) {
+      clearTimeout(killer); return r; }, function (e) {
+      clearTimeout(killer);
+      throw new Error(e && e.name === "AbortError"
+        ? "AI space not responding" : ((e && e.message) || "AI offline")); });
+  }
   function tryAiVideo(file, prompt, tpl, secs) {
     // Gradio queue API. Fails fast if the Space is not deployed/awake.
     var fd = new FormData(); fd.append("files", file);
-    return fetch(SPACE + "/gradio_api/upload", { method: "POST", body: fd })
+    return fetchTimeout(SPACE + "/gradio_api/upload",
+        { method: "POST", body: fd }, 10000)
       .then(function (r) { if (!r.ok) throw new Error("space offline");
         return r.json(); })
       .then(function (paths) {
         genState("AI GPU queued — this can take a minute…");
-        return fetch(SPACE + "/gradio_api/queue/join", {
+        return fetchTimeout(SPACE + "/gradio_api/queue/join", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ data: [
             { path: paths[0], meta: { _type: "gradio.FileData" } },
             tpl, prompt, "9:16 Shorts 480x832", secs, 20, 42, "" ],
-            fn_index: 0 }) });
+            fn_index: 0 }) }, 10000);
       })
       .then(function (r) { if (!r.ok) throw new Error("queue refused");
         return r.json(); })
@@ -573,13 +602,23 @@
           .find(function (m) { return window.MediaRecorder &&
                                  MediaRecorder.isTypeSupported(m); });
         if (!mime) return reject(new Error("browser cannot record video"));
-        var rec = new MediaRecorder(stream,
-          { mimeType: mime, videoBitsPerSecond: 4000000 });
+        var rec;
+        try { rec = new MediaRecorder(stream,
+          { mimeType: mime, videoBitsPerSecond: 4000000 }); }
+        catch (e) { try { rec = new MediaRecorder(stream); }
+          catch (e2) { return reject(new Error("browser cannot record video")); } }
         var chunks = [];
         rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
-        rec.onstop = function () { resolve({
-          blob: new Blob(chunks, { type: mime.split(";")[0] }),
-          label: "Motion video made in your browser (AI GPU was unavailable)." }); };
+        rec.onerror = function () {
+          reject(new Error("video recording failed on this phone")); };
+        rec.onstop = function () {
+          var blob = new Blob(chunks,
+            { type: (rec.mimeType || mime).split(";")[0] });
+          if (!blob.size) return reject(
+            new Error("video recording came out empty — try again"));
+          resolve({ blob: blob,
+            label: "Motion video made in your browser (AI GPU was unavailable)." }); };
+        draw(0);
         rec.start(200);
         var t0 = performance.now();
         (function frame(now) {
@@ -589,10 +628,20 @@
         })(t0);
       }
       if (!file) { record(); return; }
+      genState("Loading your photo…");
+      var url = URL.createObjectURL(file);
       img = new Image();
-      img.onload = record;
-      img.onerror = function () { reject(new Error("photo would not load")); };
-      img.src = URL.createObjectURL(file);
+      img.onload = function () { URL.revokeObjectURL(url); record(); };
+      img.onerror = function () {
+        // Samsung HEIC etc: try the browser bitmap decoder before giving up.
+        if (window.createImageBitmap) {
+          createImageBitmap(file).then(function (bmp) {
+            img = bmp; URL.revokeObjectURL(url); record();
+          }).catch(function () { URL.revokeObjectURL(url);
+            reject(new Error("that photo format would not load — try JPG/PNG")); });
+        } else { URL.revokeObjectURL(url);
+          reject(new Error("photo would not load — try JPG/PNG")); } };
+      img.src = url;
     });
   }
 
@@ -610,7 +659,8 @@
         var ids = r.data.map(function (x) { return x.conversation_id; });
         var readAt = {}; r.data.forEach(function (x) {
           readAt[x.conversation_id] = x.last_read_at; });
-        if (!ids.length) { convos = []; renderConvoList(); return; }
+        if (!ids.length) { convos = [];
+          return loadPeople().then(renderConvoList, renderConvoList); }
         return Promise.all([
           db.from("conversations").select("*").in("id", ids)
             .order("last_message_at", { ascending: false }),
@@ -636,7 +686,14 @@
           renderConvoList(); updateMsgBadge();
           if (activeConvoId) renderChatReal();
         });
-      }).catch(function (e) { tablesOk = false; fail("Loading messages", e); });
+      }).catch(function (e) { tablesOk = false; fail("Loading messages", e);
+        var el = $("#convoList");
+        if (el) { el.innerHTML =
+          "<div class='card empty' style='margin:12px'><b>Chats could not load</b>" +
+          escH((e && e.message) || "try again") +
+          "<br><button class='btn btn-brand btn-sm' id='nxChatRetry' " +
+          "style='margin-top:10px'>Retry</button></div>";
+          $("#nxChatRetry").onclick = loadConvos; } });
   }
   function convoTitle(c) {
     if (c.title) return c.title;
@@ -662,9 +719,23 @@
           (c._unread ? "<span class='unread-dot'></span>" : "") + "</button>";
       }).join("")
       : "<div class='card empty' style='margin:12px'><b>No chats yet</b>" +
-        "Tap New chat and pick somebody on NEXT.</div>");
+        "Start one below, or invite your people to NEXT.</div>" +
+        Object.values(people).filter(function (p) {
+          return p.id !== me.id; }).slice(0, 30).map(function (p) {
+          return "<button class='convo' data-nx-msg='" + p.id + "'>" +
+            avatarHTML({ name: p.display_name,
+              initials: initials(p.display_name), color: p.color || "c2" },
+              "av-48") + "<span class='who'><span class='top'><b>" +
+            escH(p.display_name) + "</b></span><p>Tap to message</p></span></button>";
+        }).join("") +
+        "<div style='padding:12px'><button class='btn btn-ghost btn-sm' " +
+        "id='nxInviteChat'>Copy invite link</button></div>");
     $("#nxNewChat").onclick = function () { pickPeople(false); };
     $("#nxNewGroup").onclick = function () { pickPeople(true); };
+    var inv = $("#nxInviteChat");
+    if (inv) inv.onclick = function () {
+      copyText(location.origin + location.pathname,
+        "Invite link copied — send it to your people."); };
   }
   function updateMsgBadge() {
     var n = convos.reduce(function (a, c) { return a + (c._unread || 0); }, 0);
@@ -675,7 +746,16 @@
   function pickPeople(group, presetTitle, presetBody) {
     loadPeople().then(function () {
       var others = Object.values(people).filter(function (p) { return p.id !== me.id; });
-      if (!others.length) { toast("No other members yet — invite somebody to NEXT first."); return; }
+      if (!others.length) {
+        openModal("<h3>No other members yet</h3><p>Invite somebody to NEXT, " +
+          "then you can chat face-to-face here.</p><div class='nx-row'>" +
+          "<button class='btn btn-brand' id='nxInviteOnly'>Copy invite link</button>" +
+          "<button class='btn btn-ghost' id='nxCancel2'>Close</button></div>");
+        $("#nxCancel2").onclick = closeModal;
+        $("#nxInviteOnly").onclick = function () {
+          copyText(location.origin + location.pathname,
+            "Invite link copied — send it to your people."); };
+        return; }
       openModal("<h3>" + (group ? "New group chat" : "New chat") + "</h3>" +
         (group ? field("title", "Group name", "placeholder='e.g. Trail Crew'") : "") +
         others.map(function (p) {
@@ -727,12 +807,14 @@
       .eq("conversation_id", id).eq("user_id", me.id)
       .then(function () { loadConvos(); });
     if (window.innerWidth < 760) {
-      $("#convoList").classList.add("hide");
-      $("#chatWrap").classList.add("open");
-      $("#chatBack").style.display = "grid";
+      var cl = $("#convoList"), cw = $("#chatWrap"), cb = $("#chatBack");
+      if (cl) cl.classList.add("hide");
+      if (cw) cw.classList.add("open");
+      if (cb) cb.style.display = "grid";
     }
-    if (presetBody) $("#chatInput").value = presetBody;
-    $("#chatInput").focus();
+    var ci = $("#chatInput");
+    if (ci) { if (presetBody) ci.value = presetBody;
+      if (window.innerWidth >= 760) ci.focus(); }
   }
   function renderChatReal() {
     var c = convos.find(function (x) { return x.id === activeConvoId; });
@@ -1293,6 +1375,10 @@
     if ((t = e.target.closest("[data-nav]"))) {
       // let demo nav switch the view, then refresh that section for real
       var dest = t.dataset.nav;
+      if (dest === "messages" && window.innerWidth < 760) {
+        var cl2 = $("#convoList"), cw2 = $("#chatWrap");
+        if (cl2) cl2.classList.remove("hide");
+        if (cw2) cw2.classList.remove("open"); }
       setTimeout(function () { refresh(dest); }, 30);
     }
   }, true);
@@ -1423,7 +1509,7 @@
     db = window.NEXT.db; me = user; booted = true;
     var prof = window.NEXT.profile && window.NEXT.profile();
     if (prof) myName = prof.display_name;
-    injectGenerator();
+    injectGenerator(); renderConvoList();
     // kill fake demo numbers/badges until real data lands
     loadPeople().then(function () {
       var mine = people[me.id];
