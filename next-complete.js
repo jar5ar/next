@@ -713,17 +713,31 @@
 
   /* Message-privacy gate used by next-live.js before opening a new DM. */
   window.NEXT_MESSAGE_GATE = function (targetId) {
-    return db.from("profiles").select("message_privacy,display_name")
-      .eq("id", targetId).maybeSingle().then(function (r) {
-        if (r.error || !r.data) return true; // 003 not run: don't block DMs
-        var ok = canMessage(r.data.message_privacy,
-          !!following[targetId], !!followers[targetId]);
-        if (!ok) toast(r.data.display_name +
-          " only takes messages from " +
-          (r.data.message_privacy === "nobody" ? "nobody new"
-            : r.data.message_privacy) + ". Follow them first.");
-        return ok;
-      }).catch(function () { return true; });
+    if (!targetId || blocked[targetId]) {
+      toast("You can't message this person."); return Promise.resolve(false); }
+    return Promise.all([
+      db.from("profiles").select("message_privacy,display_name")
+        .eq("id", targetId).maybeSingle(),
+      db.from("blocks").select("blocker_id")
+        .or("and(blocker_id.eq." + me.id + ",blocked_id.eq." + targetId + ")," +
+            "and(blocker_id.eq." + targetId + ",blocked_id.eq." + me.id + ")")
+        .limit(1)
+    ]).then(function (rs) {
+      var r = rs[0], b = rs[1];
+      if (r.error || !r.data || b.error) {
+        toast("Couldn't verify message privacy — try again.");
+        return false; }
+      if (b.data && b.data.length) {
+        toast("You can't message this person."); return false; }
+      var ok = canMessage(r.data.message_privacy,
+        !!following[targetId], !!followers[targetId]);
+      if (!ok) toast(r.data.display_name +
+        " only takes messages from " +
+        (r.data.message_privacy === "nobody" ? "nobody new"
+          : r.data.message_privacy) + ". Follow them first.");
+      return ok;
+    }).catch(function () {
+      toast("Couldn't verify message privacy — try again."); return false; });
   };
   /* Ranked search used by next-live.js realSearch. */
   window.NEXT_RANK_SEARCH = rankSearch;
