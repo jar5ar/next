@@ -6,8 +6,7 @@
    It reuses the existing design/renderers (POSTS, PEOPLE, ME, renderFeed, toast)
    and replaces the in-memory demo feed with Supabase Auth + shared posts,
    comments, likes, saves and follows. Watch/Messages/Marketplace/Events/
-   Business/AI sections stay demo until their own tables land — the banner
-   injected below says so honestly instead of faking it. */
+   next-live/complete/platforms wire the remaining sections to real tables. */
 (function () {
   "use strict";
 
@@ -247,6 +246,11 @@
               mins: minsAgo(p.created_at),
               audience: (p.audience || "public").replace(/^./, function (c) { return c.toUpperCase(); }),
               text: p.body,
+              kind: p.kind || "post",
+              video_url: p.video_url || null,
+              bizName: p.biz_name || null,
+              title: p.title || null,
+              sound: p.sound || null,
               img: /^https:\/\//.test(p.image_url || "") ? p.image_url : null,
               imgAlt: "",
               likes: Number(p.like_count) || 0,
@@ -318,15 +322,22 @@
     if (followBtn) {
       e.stopPropagation();
       var target = followBtn.dataset.realFollow;
-      var on = followBtn.textContent.trim() === "Following";
+      var label = followBtn.textContent.trim();
+      var on = /Following|Subscribed|✓/.test(label);
       var q = on
         ? db.from("follows").delete().eq("follower_id", me.id).eq("followee_id", target)
         : db.from("follows").insert({ follower_id: me.id, followee_id: target });
       q.then(function (r) {
         if (r.error) return fail(on ? "Unfollow" : "Follow", r.error);
-        followBtn.textContent = on ? "Follow" : "Following";
-        followBtn.className = "btn btn-sm " + (on ? "btn-brand" : "btn-ghost");
+        followBtn.textContent = /Subscribed|Subscribe/.test(label)
+          ? (on ? "Subscribe" : "Subscribed ✓")
+          : label.length <= 2 ? (on ? "＋" : "✓")
+          : (on ? "Follow" : "Following");
+        if (followBtn.className.indexOf("btn") !== -1)
+          followBtn.className = "btn btn-sm " + (on ? "btn-brand" : "btn-ghost");
         paintMe();
+        document.dispatchEvent(new CustomEvent("next-follow",
+          { detail: { id: target, on: !on } }));
       });
       return;
     }
@@ -392,11 +403,22 @@
     } else if (act === "share") {
       e.stopPropagation(); e.preventDefault();
       var shareText = personOf(post).name + " on NEXT: " + post.text + "\n" + location.href;
-      if (navigator.share) navigator.share({ title: "NEXT", text: shareText }).catch(function () {});
-      else if (navigator.clipboard) {
-        navigator.clipboard.writeText(shareText)
-          .then(function () { toast("Post copied — paste it anywhere to share."); });
+      function copyFallback() {
+        var ta = document.createElement("textarea"); ta.value = shareText;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy");
+          toast("Post copied — paste it anywhere to share."); }
+        catch (e) { toast("Copy blocked — long-press the post text to share."); }
+        ta.remove();
       }
+      if (navigator.share) navigator.share({ title: "NEXT", text: shareText })
+        .catch(function (e) { if (!e || e.name !== "AbortError") copyFallback(); });
+      else if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareText)
+          .then(function () { toast("Post copied — paste it anywhere to share."); },
+                copyFallback);
+      } else copyFallback();
     }
     // act === "comment": the page's own toggle handler opens the box.
   }, true);
@@ -450,10 +472,17 @@
     if (bootedFor === session.user.id) return;
     bootedFor = session.user.id;
     me = session.user;
+    POSTS.length = 0; renderFeed();
+    STORIES.length = 0;
+    STORIES.push({ who: "me", label: "Your story", add: true });
+    renderStories();
+    var sg = document.getElementById("suggestList");
+    if (sg) sg.innerHTML = '<p style="color:#667;margin:6px 2px">Loading real members…</p>';
     ensureProfile()
       .then(function (profile) {
         myProfile = profile;
-        banner("NEXT is live — real accounts, posts, messages, calls and video.");
+        var bn = banner("NEXT is live — real accounts, posts, messages, calls and video.");
+        setTimeout(function () { bn.remove(); }, 4000);
         paintMe();
         addSignOut();
         return loadFeed();

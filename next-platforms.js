@@ -51,6 +51,10 @@
     .replace(/"/g, "&quot;"); };
   var db = null, me = null, booted = false, db003 = true;
   var videos = [], profiles = {}, following = {}, liked = {}, saved = {};
+  document.addEventListener("next-follow", function (e) {
+    if (!e.detail) return;
+    if (e.detail.on) following[e.detail.id] = 1;
+    else delete following[e.detail.id]; });
   var liveChatChannel = null, talkChannelId = null, talkSub = null;
 
   function is003Error(e) {
@@ -76,6 +80,8 @@
     else toast("Sharing not available in this browser.");
   }
   function uploadBlob(blob, folder, ext) {
+    ext = String(ext || "bin").toLowerCase().replace(/[^a-z0-9]/g, "")
+      .slice(0, 5) || "bin";
     var path = me.id + "/" + folder + "-" + Date.now() + "." + ext;
     return db.storage.from("next-media").upload(path, blob,
       { contentType: blob.type || "application/octet-stream" })
@@ -505,7 +511,8 @@
             var caption = prompt("Clip caption:", "My NEXT Clip");
             if (caption === null) { closeModal(); return; }
             toast("Posting your clip…");
-            uploadBlob(blob, "clip", "webm").then(function (url) {
+            uploadBlob(blob, "clip",
+              /mp4/.test(blob.type) ? "mp4" : "webm").then(function (url) {
               var row = { author_id: me.id, kind: "video", video_url: url,
                 body: caption.slice(0, 2000) };
               if (db003) row.title = caption.slice(0, 120);
@@ -537,6 +544,8 @@
         "photo (feed post) — anything else cancels.", "moment");
       if (!where) return;
       where = where.toLowerCase().trim();
+      if (where !== "moment" && where !== "photo") {
+        toast("Snap cancelled — type moment or photo."); return; }
       toast("Posting snap…");
       uploadBlob(f, "snap", (f.name.split(".").pop() || "jpg").toLowerCase())
         .then(function (url) {
@@ -739,8 +748,18 @@
         .then(function (r) {
           if (r.error) { fail("Opening playlist", r.error); return; }
           var ids = (r.data || []).map(function (x) { return x.post_id; });
-          var items = videos.filter(function (v) {
-            return ids.indexOf(v.id) !== -1; });
+          if (!ids.length) {
+            openModal("<h3>Playlist</h3><p class='nxp-note'>Empty playlist.</p>");
+            return; }
+          db.from("posts")
+            .select("id,author_id,body,title,video_url,created_at")
+            .in("id", ids).is("deleted_at", null)
+            .then(function (r2) {
+              if (r2.error) { fail("Opening playlist", r2.error); return; }
+              var items = r2.data || [];
+              items.forEach(function (v) {
+                if (!videos.some(function (x) { return x.id === v.id; }))
+                  videos.push(v); });
           openModal("<h3>Playlist</h3>" + (items.length ? items.map(function (v) {
             return "<div class='person-row'><div class='who'><b>" +
               esc(v.title || v.body || "Untitled") + "</b><span>" +
@@ -750,6 +769,7 @@
             : "<p class='nxp-note'>Empty playlist — save videos into it.</p>") +
             "<div class='nxp-row'><button class='btn btn-brand btn-sm' " +
             "data-nxp-close>Close</button></div>");
+            });
         });
       return; }
     if ((t = e.target.closest("[data-nxp-del-playlist]"))) {

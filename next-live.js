@@ -11,7 +11,7 @@
      so the button always produces a downloadable, postable video.
    - Messages/group chats, communities, marketplace, events, notifications,
      business/ads, stories, watch/live, search, composer photo/video:
-     real Supabase tables from supabase/002_next_everything.sql. */
+     real Supabase tables from supabase/004_next_reconcile.sql. */
 (function () {
   "use strict";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -29,7 +29,7 @@
     console.error("[NEXT live]", what, e);
     var m = (e && e.message) || "try again";
     if (/relation|does not exist|schema cache/i.test(m))
-      m = "database update 002 not run yet — run supabase/002_next_everything.sql";
+      m = "database update 004 not run yet — run supabase/004_next_reconcile.sql";
     toast(what + " failed: " + m);
   }
   function initials(n) { return String(n || "N").trim().split(/\s+/).slice(0, 2)
@@ -201,6 +201,8 @@
       callEl.classList.add("open");
       callState(opts.audience ? "Watching live…" : "Connecting…");
       if (stream) tile("me", myName + " (you)", stream, true);
+      $("#nxMute").textContent = "Mute"; $("#nxMute").classList.remove("off");
+      $("#nxCam").textContent = "Camera off"; $("#nxCam").classList.remove("off");
       $("#nxMute").style.display = stream ? "" : "none";
       $("#nxCam").style.display = stream && wantVideo ? "" : "none";
       $("#nxShare").style.display = stream && navigator.mediaDevices.getDisplayMedia ? "" : "none";
@@ -232,7 +234,11 @@
       }).then(function () {
         (opts.invite || []).forEach(function (uid) { ring(uid, opts); });
       });
-    }).catch(function (e) { fail("Starting call", e); endCall(true); });
+    }).catch(function (e) { fail("Starting call", e);
+      if (opts.liveId) db.from("live_sessions")
+        .update({ ended_at: new Date().toISOString() }).eq("id", opts.liveId)
+        .then(function () { loadWatch(); });
+      endCall(true); });
   }
 
   function ring(uid, opts) {
@@ -483,7 +489,9 @@
           toast("Your video is live on NEXT.");
           loadWatch();
           if (typeof loadFeed === "function") { /* adapter realtime reloads */ }
-        }).catch(function (e) { fail("Posting video", e); });
+        }).catch(function (e) { fail("Posting video", e);
+          var pb = $("#nxGenPost"); if (pb) pb.disabled = false;
+          genState("Posting failed — tap Post to NEXT to retry."); });
       };
     }).catch(function (e) { fail("Video generator", e);
       genState("Could not make the video — try another photo.");
@@ -667,7 +675,7 @@
           db.from("conversation_members").select("conversation_id,user_id")
             .in("conversation_id", ids),
           db.from("messages").select("*").in("conversation_id", ids)
-            .order("created_at", { ascending: false }).limit(300)
+            .order("created_at", { ascending: false }).limit(1000)
         ]).then(function (rs) {
           rs.forEach(function (x) { if (x.error) throw x.error; });
           convoMembers = {};
@@ -785,6 +793,16 @@
         return !c.is_group && m.length === 2 && m.indexOf(memberIds[0]) >= 0; });
       if (existing) { openConvo(existing.id, firstBody); return Promise.resolve(); }
     }
+    if (!title && memberIds.length === 1 && window.NEXT_MESSAGE_GATE &&
+        !createConvo._gated) {
+      return window.NEXT_MESSAGE_GATE(memberIds[0]).then(function (ok) {
+        if (!ok) return;
+        createConvo._gated = true;
+        var p = createConvo(memberIds, title, firstBody);
+        createConvo._gated = false;
+        return p;
+      });
+    }
     return db.from("conversations").insert({
         title: title, is_group: memberIds.length > 1 || !!title,
         created_by: me.id }).select("*").single()
@@ -828,9 +846,10 @@
       ? members.length + " members · tap video for group face-to-face"
       : "Tap video for face-to-face";
     db.from("messages").select("*").eq("conversation_id", c.id)
-      .order("created_at", { ascending: true }).limit(200)
+      .order("created_at", { ascending: false }).limit(200)
       .then(function (r) {
         if (r.error) throw r.error;
+        r.data.reverse();
         $("#chatBody").innerHTML = r.data.length ? r.data.map(function (m) {
           return "<div class='msg " + (m.sender_id === me.id ? "me" : "them") + "'>" +
             (c.is_group && m.sender_id !== me.id
@@ -847,7 +866,8 @@
       sender_id: me.id, body: text.slice(0, 2000) })
       .then(function (r) { if (r.error) throw r.error;
         renderChatReal(); loadConvos(); })
-      .catch(function (e) { fail("Sending message", e); });
+      .catch(function (e) { fail("Sending message", e);
+        var ci = $("#chatInput"); if (ci && !ci.value) ci.value = text; });
   }
   function callConvo(video) {
     var c = convos.find(function (x) { return x.id === activeConvoId; });
@@ -900,13 +920,18 @@
         var list = listings.filter(function (l) {
           return activeCat === "All" || l.category === activeCat; })
           .sort(function (a, b) {
-            return (b.featured ? 1 : 0) - (a.featured ? 1 : 0); });
+            var fa = a.featured && (!a.featured_until ||
+              new Date(a.featured_until) > new Date()) ? 1 : 0;
+            var fb = b.featured && (!b.featured_until ||
+              new Date(b.featured_until) > new Date()) ? 1 : 0;
+            return fb - fa; });
         $("#shopGrid").innerHTML = list.length ? list.map(function (l) {
           return "<div class='card listing'><div class='thumb'>" +
             (l.image_url ? "<img src='" + escH(l.image_url) + "' alt='' loading='lazy'>"
               : "<span class='tile' style='background:#2451e6;display:grid'>" +
                 icon("store") + "</span>") + "</div><div class='l-body'>" +
-            "<span class='price'>" + (l.featured ? "⭐ " : "") +
+            "<span class='price'>" + (l.featured && (!l.featured_until ||
+              new Date(l.featured_until) > new Date()) ? "⭐ " : "") +
             (Number(l.price_cents || 0) === 0 ? "Free" : "$" + (Number(l.price_cents) / 100)) +
             "</span><span class='l-title'>" + escH(l.title) + "</span>" +
             "<span class='l-meta'>" + escH(l.category || "Services") + "<br>" +
@@ -945,7 +970,9 @@
       };
     }
     return Promise.all([
-      db.from("events").select("*").order("starts_at", { ascending: true }).limit(50),
+      db.from("events").select("*")
+        .gte("starts_at", new Date(Date.now() - 864e5).toISOString())
+        .order("starts_at", { ascending: true }).limit(50),
       db.from("event_rsvps").select("*")
     ]).then(function (rs) {
       rs.forEach(function (r) { if (r.error) throw r.error; });
@@ -1052,7 +1079,7 @@
       db.from("live_sessions").select("*").is("ended_at", null)
         .order("started_at", { ascending: false }).limit(20),
       db.from("posts").select("id,author_id,body,video_url,created_at")
-        .eq("kind", "video").not("video_url", "is", null)
+        .eq("kind", "video").not("video_url", "is", null).is("deleted_at", null)
         .order("created_at", { ascending: false }).limit(30)
     ]).then(function (rs) {
       rs.forEach(function (r) { if (r.error) throw r.error; });
@@ -1131,9 +1158,17 @@
       db.from("posts").select("id,body,author_id,created_at")
         .ilike("body", like).order("created_at", { ascending: false }).limit(10),
       db.from("groups").select("*").ilike("name", like).limit(10),
-      db.from("listings").select("*").ilike("title", like).limit(10)
+      db.from("listings").select("*").ilike("title", like)
+        .eq("status", "active").limit(10),
+      db.from("follows").select("followee_id").eq("follower_id", me.id),
+      db.from("group_members").select("group_id").eq("user_id", me.id)
     ]).then(function (rs) {
-      rs.forEach(function (r) { if (r.error) throw r.error; });
+      rs.slice(0, 4).forEach(function (r) { if (r.error) throw r.error; });
+      var followingIds = {}, joinedIds = {};
+      ((rs[4] && rs[4].data) || []).forEach(function (x) {
+        followingIds[x.followee_id] = 1; });
+      ((rs[5] && rs[5].data) || []).forEach(function (x) {
+        joinedIds[x.group_id] = 1; });
       if (window.NEXT_RANK_SEARCH) {
         rs[0].data = window.NEXT_RANK_SEARCH(q, rs[0].data.map(function (p) {
           return Object.assign({ name: p.display_name }, p); }));
@@ -1152,7 +1187,8 @@
             (p.id === me.id ? "" :
               "<button class='btn btn-brand btn-sm' data-nx-msg='" + p.id +
               "'>Message</button> <button class='btn btn-ghost btn-sm' " +
-              "data-real-follow='" + p.id + "'>Follow</button>") + "</div>";
+              "data-real-follow='" + p.id + "'>" +
+              (followingIds[p.id] ? "Following" : "Follow") + "</button>") + "</div>";
         }).join("") + "</div></div>";
       if (rs[1].data.length) html += "<div class='sr-section'><h3>Posts</h3>" +
         rs[1].data.map(function (p) {
@@ -1163,14 +1199,22 @@
         rs[2].data.map(function (g) {
           return "<div class='card' style='padding:14px;margin-bottom:10px'><b>" +
             escH(g.name) + "</b><p style='margin:6px 0'>" + escH(g.description) +
-            "</p><button class='btn btn-brand btn-sm' data-nx-join='" + g.id +
-            "'>Join group</button></div>"; }).join("") + "</div>";
+            "</p><button class='btn " +
+            (joinedIds[g.id] ? "btn-ghost" : "btn-brand") +
+            " btn-sm' data-nx-join='" + g.id + "'>" +
+            (joinedIds[g.id] ? "Joined ✓ — tap to leave" : "Join group") +
+            "</button></div>"; }).join("") + "</div>";
       if (rs[3].data.length) html += "<div class='sr-section'><h3>Marketplace</h3>" +
         rs[3].data.map(function (l) {
           return "<div class='card' style='padding:14px;margin-bottom:10px'><b>" +
             escH(l.title) + "</b> — " + (Number(l.price_cents || 0) === 0 ? "Free" : "$" + (Number(l.price_cents) / 100)) +
-            "<br><button class='btn btn-ghost btn-sm' data-nx-seller='" + l.id +
-            "' style='margin-top:8px'>Message seller</button></div>"; }).join("") + "</div>";
+            (l.seller_id === me.id
+              ? "<br><span class='nx-note'>Your listing</span>"
+              : "<br><button class='btn btn-ghost btn-sm' data-nx-seller='" + l.id +
+                "' data-nx-seller-id='" + l.seller_id +
+                "' data-nx-seller-title='" + escH(l.title) +
+                "' style='margin-top:8px'>Message seller</button>") +
+            "</div>"; }).join("") + "</div>";
       $("#searchResults").innerHTML = html ||
         emptyCard("No matches for “" + q + "”", "Try a name, group or listing.");
     }).catch(function (e) { fail("Search", e); });
@@ -1203,7 +1247,9 @@
         upload(f, act).then(function (url) {
           var text = $("#composerText").value.trim() ||
             (act === "photo" ? "New photo" : "New video");
+          var audEl2 = $("#nxAudience");
           var row = { author_id: me.id, body: text,
+                      audience: audEl2 ? audEl2.value : "public",
                       kind: act === "video" ? "video" : "post" };
           if (act === "photo") row.image_url = url; else row.video_url = url;
           return db.from("posts").insert(row).then(function (r) {
@@ -1276,8 +1322,12 @@
     if ((t = e.target.closest("[data-nx-seller]"))) {
       stop(e);
       var l = listings.find(function (x) { return x.id === t.dataset.nxSeller; });
-      if (l) createConvo([l.seller_id], null,
-        "Hi! Is “" + l.title + "” still available?");
+      var sellerId = l ? l.seller_id : t.dataset.nxSellerId;
+      var title = l ? l.title : (t.dataset.nxSellerTitle || "your listing");
+      if (sellerId && sellerId !== me.id)
+        createConvo([sellerId], null,
+          "Hi! Is “" + title + "” still available?");
+      else if (!sellerId) toast("Seller info missing — open Marketplace and try there.");
       return;
     }
     if ((t = e.target.closest("[data-nx-sold]"))) {
@@ -1313,7 +1363,7 @@
     if ((t = e.target.closest("[data-nx-biz]"))) {
       stop(e);
       var p = bizPages.find(function (x) { return x.id === t.dataset.nxBiz; });
-      if (!p) return;
+      if (!p) { toast("Business list is stale — reloading."); loadBiz(); return; }
       modalForm("Manage " + p.name,
         field("name", "Business name", "required value='" + escH(p.name) + "'") +
         field("about", "About", "value='" + escH(p.about || "") + "'"),
@@ -1329,6 +1379,7 @@
     if ((t = e.target.closest("[data-nx-ad-toggle]"))) {
       stop(e);
       var ad = ads.find(function (x) { return x.id === t.dataset.nxAdToggle; });
+      if (!ad) { toast("Ad list is stale — reloading."); loadBiz(); return; }
       db.from("ads").update({ active: !ad.active }).eq("id", ad.id)
         .then(function (r) { if (r.error) throw r.error; loadBiz(); })
         .catch(function (err) { fail("Updating ad", err); });
@@ -1443,8 +1494,8 @@
      Friends tab = mutual follows (adapter marks everyone "following"). */
   var postKinds = {};
   function loadPostKinds() {
-    return db.from("posts").select("id,kind,video_url,biz_name")
-      .in("kind", ["video", "ad"]).limit(100)
+    return db.from("posts").select("id,author_id,kind,video_url,biz_name")
+      .in("kind", ["video", "ad"]).is("deleted_at", null).limit(100)
       .then(function (r) { if (r.error) return;
         r.data.forEach(function (p) { postKinds[p.id] = p; });
         enrichFeed(); });
@@ -1469,6 +1520,8 @@
         var act = card.querySelector("[data-act='share']");
         if (act) act.insertAdjacentHTML("afterend",
           "<button class='p-action' data-nx-ad-click='" + info.id +
+          "' data-nx-ad-owner='" + escH(info.author_id || "") +
+          "' data-nx-ad-biz='" + escH(info.biz_name || "") +
           "'><span>Visit</span></button>");
       }
     });
@@ -1477,8 +1530,19 @@
     if (!me) return;
     var t = e.target.closest("[data-nx-ad-click]");
     if (t) { stop(e);
-      db.rpc("increment_ad_click", { p_ad: t.dataset.nxAdClick })
-        .then(function () { toast("Thanks — the business sees your click."); });
+      // Visit button sits on the sponsored POST; the click counter lives on
+      // the AD row. Find the owner's active ad for this business first.
+      db.from("ads").select("id").eq("owner_id", t.dataset.nxAdOwner)
+        .eq("biz_name", t.dataset.nxAdBiz).eq("active", true)
+        .order("created_at", { ascending: false }).limit(1)
+        .then(function (r) {
+          var adRow = r.data && r.data[0];
+          if (!adRow) { toast("This ad is paused — the business sees no click."); return; }
+          return db.rpc("increment_ad_click", { p_ad: adRow.id })
+            .then(function (r2) {
+              if (r2.error) fail("Counting ad click", r2.error);
+              else toast("Thanks — the business sees your click."); });
+        }).catch(function (e2) { fail("Counting ad click", e2); });
       return; }
     var mode = e.target.closest("[data-mode]");
     if (mode && (mode.dataset.mode === "friends" ||
@@ -1510,8 +1574,32 @@
     var prof = window.NEXT.profile && window.NEXT.profile();
     if (prof) myName = prof.display_name;
     injectGenerator(); renderConvoList();
-    // kill fake demo numbers/badges until real data lands
-    loadPeople().then(function () {
+    // kill fake demo content/badges NOW, before any load can fail and
+    // leave demo buttons that only toast
+    ["#groupGrid", "#shopGrid", "#eventGrid", "#notifList", "#bizList",
+     "#videoGrid", "#liveStrip"].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.innerHTML = "<p style='padding:12px;color:#667'>Loading…</p>";
+    });
+    ["#msgBadge", "#msgBadgeM", "#notifBadge"].forEach(function (sel) {
+      var el = $(sel);
+      if (el) { el.textContent = "0"; el.classList.add("hide"); }
+    });
+    // honest rail: one invite card, extra demo cards removed (not duplicated)
+    $$(".rail .ad-card, .rail .rail-card").forEach(function (c, i) {
+      if (i === 0) return; // people you may know (real already)
+      if (i > 1) { c.remove(); return; }
+      c.innerHTML = "<h3>Grow NEXT</h3><p style='font-size:13.5px'>" +
+        "NEXT is free for everybody. Invite your people — they sign up, " +
+        "post, message and video-call face-to-face.</p>" +
+        "<button class='btn btn-brand btn-sm' id='nxInviteBtn'>Copy invite link</button>";
+      var ib = c.querySelector("#nxInviteBtn");
+      if (ib) ib.onclick = function () {
+        copyText(location.origin + location.pathname,
+          "Invite link copied — send it to your people."); };
+    });
+    loadPeople().catch(function (e) { fail("Loading members", e); })
+    .then(function () {
       var mine = people[me.id];
       if (mine) myName = mine.display_name;
       return Promise.allSettled([loadConvos(), loadGroups(), loadMarket(),
@@ -1562,18 +1650,6 @@
         };
         head.appendChild(b);
       }
-      // honest rail: demo trending/ad cards out, real invite in
-      $$(".rail .ad-card, .rail .rail-card").forEach(function (c, i) {
-        if (i === 0) return; // people you may know (real already)
-        c.innerHTML = "<h3>Grow NEXT</h3><p style='font-size:13.5px'>" +
-          "NEXT is free for everybody. Invite your people — they sign up, " +
-          "post, message and video-call face-to-face.</p>" +
-          "<button class='btn btn-brand btn-sm' id='nxInviteBtn'>Copy invite link</button>";
-        var ib = c.querySelector("#nxInviteBtn");
-        if (ib) ib.onclick = function () {
-          copyText(location.origin + location.pathname,
-            "Invite link copied — send it to your people."); };
-      });
     }).catch(function (e) { console.error("[NEXT live boot]", e); });
   }
   document.addEventListener("next:session", function (e) { boot(e.detail.user); });

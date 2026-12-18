@@ -85,6 +85,10 @@
   var myProfile = {}, settings = { feed_mode: "foryou",
     ad_frequency: "normal", show_suggested: true };
   var following = {}, followers = {}, blocked = {}, premium = {};
+  document.addEventListener("next-follow", function (e) {
+    if (!e.detail) return;
+    if (e.detail.on) following[e.detail.id] = 1;
+    else delete following[e.detail.id]; });
   var INTERESTS = ["Music", "Sports", "Cars & bikes", "Food", "Tech",
     "Business", "Comedy", "Gaming", "Fitness", "Fashion", "Movies",
     "Local Philly", "DIY & trades", "Crypto", "Faith", "Family"];
@@ -351,12 +355,14 @@
     }
     db.from("profiles").select("id,display_name").in("id", ids)
       .then(function (r) {
+        var names = {};
+        (r.data || []).forEach(function (p) { names[p.id] = p.display_name; });
         el.innerHTML = "<p class='nxc-note'><b>Blocked</b></p>" +
-          (r.data || []).map(function (p) {
+          ids.map(function (id) {
             return "<div class='person-row'><div class='who'><b>" +
-              esc(p.display_name) + "</b></div>" +
+              esc(names[id] || "NEXT member (private profile)") + "</b></div>" +
               "<button class='btn btn-ghost btn-sm' data-nxc-unblock='" +
-              p.id + "'>Unblock</button></div>"; }).join("");
+              id + "'>Unblock</button></div>"; }).join("");
       });
   }
   function loadSupporters() {
@@ -422,7 +428,9 @@
       .then(function (r) {
         if (r.error) throw r.error;
         var rows = r.data || [];
-        var feat = rows.filter(function (l) { return l.featured; });
+        var isFeat = function (l) { return l.featured &&
+          (!l.featured_until || new Date(l.featured_until) > new Date()); };
+        var feat = rows.filter(isFeat);
         f.innerHTML = feat.length ? feat.map(function (l) {
           return "<div class='person-row'><div class='who'><b>⭐ " +
             esc(l.title) + "</b><span>" +
@@ -430,16 +438,18 @@
             esc(l.location || "") + "</span></div>" +
             (l.seller_id === me.id ? "" :
               "<button class='btn btn-ghost btn-sm' data-nx-seller='" +
-              l.id + "'>Message seller</button>") + "</div>";
+              l.id + "' data-nx-seller-id='" + l.seller_id +
+              "' data-nx-seller-title='" + esc(l.title) +
+              "'>Message seller</button>") + "</div>";
         }).join("") : "<p class='nxc-note'>Nothing featured yet — be first.</p>";
         var own = rows.filter(function (l) { return l.seller_id === me.id; });
         mine.innerHTML = own.length ? own.map(function (l) {
           return "<div class='person-row'><div class='who'><b>" +
             esc(l.title) + "</b><span>" +
-            (l.featured ? "Featured ⭐" : "Not featured") + "</span></div>" +
+            (isFeat(l) ? "Featured ⭐" : "Not featured") + "</span></div>" +
             "<button class='btn btn-ghost btn-sm' data-nxc-feature='" + l.id +
-            "' data-nxc-on='" + (l.featured ? "1" : "") + "'>" +
-            (l.featured ? "Unfeature" : "Feature it") + "</button></div>";
+            "' data-nxc-on='" + (isFeat(l) ? "1" : "") + "'>" +
+            (isFeat(l) ? "Unfeature" : "Feature it") + "</button></div>";
         }).join("") : "<p class='nxc-note'>Your listings show here once you sell something.</p>";
       }).catch(function (e) { fail("Loading featured listings", e); });
   }
@@ -465,7 +475,7 @@
   function applyFeedPrefs() {
     var i = 0;
     $$("#feed [data-post]").forEach(function (card) {
-      var sponsored = /Sponsored/.test(card.textContent);
+      var sponsored = !!card.querySelector(".spon-pill, [data-nx-ad-click]");
       if (sponsored) { card.style.display =
         adVisible(i++, settings.ad_frequency) ? "" : "none"; }
       var post = (typeof POSTS !== "undefined" ? POSTS : [])
@@ -657,7 +667,8 @@
       input.type = "file"; input.accept = "image/*";
       input.onchange = function () {
         var f = input.files[0]; if (!f) return;
-        var ext = (f.name.split(".").pop() || "jpg").toLowerCase();
+        var ext = (f.name.split(".").pop() || "jpg").toLowerCase()
+          .replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
         var path = me.id + "/avatar-" + Date.now() + "." + ext;
         toast("Uploading profile picture…");
         db.storage.from("next-media").upload(path, f,
@@ -718,12 +729,22 @@
     return Promise.all([
       db.from("profiles").select("message_privacy,display_name")
         .eq("id", targetId).maybeSingle(),
+      db.from("follows").select("follower_id")
+        .or("and(follower_id.eq." + me.id + ",followee_id.eq." + targetId + ")," +
+            "and(follower_id.eq." + targetId + ",followee_id.eq." + me.id + ")"),
       db.from("blocks").select("blocker_id")
         .or("and(blocker_id.eq." + me.id + ",blocked_id.eq." + targetId + ")," +
             "and(blocker_id.eq." + targetId + ",blocked_id.eq." + me.id + ")")
         .limit(1)
     ]).then(function (rs) {
-      var r = rs[0], b = rs[1];
+      var r = rs[0], b = rs[2];
+      var fl = (rs[1] && rs[1].data) || [];
+      following[targetId] = fl.some(function (x) {
+        return x.follower_id === me.id; }) ? 1 : undefined;
+      if (!following[targetId]) delete following[targetId];
+      followers[targetId] = fl.some(function (x) {
+        return x.follower_id === targetId; }) ? 1 : undefined;
+      if (!followers[targetId]) delete followers[targetId];
       if (r.error || !r.data || b.error) {
         toast("Couldn't verify message privacy — try again.");
         return false; }
@@ -752,9 +773,10 @@
       injectHome(); injectComposer(); injectProfile();
       injectMoney(); injectMarket(); injectAI();
       decoratePosts();
-      var feed = $("#feed");
-      if (feed) new MutationObserver(function () { decoratePosts(); })
-        .observe(feed, { childList: true });
+      ["#feed", "#profileFeed"].forEach(function (sel) {
+        var el = $(sel);
+        if (el) new MutationObserver(function () { decoratePosts(); })
+          .observe(el, { childList: true }); });
       // honor saved default feed mode
       if (settings.feed_mode && settings.feed_mode !== "foryou") {
         var tab = $("[data-mode='" + settings.feed_mode + "']");

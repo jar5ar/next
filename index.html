@@ -374,11 +374,11 @@
     <div class="top-actions">
       <button class="iconbtn" data-nav="messages" aria-label="Messages">
         <svg class="icon" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-        <span class="badge" id="msgBadge">2</span>
+        <span class="badge hide" id="msgBadge">0</span>
       </button>
       <button class="iconbtn" data-nav="notifications" aria-label="Notifications">
         <svg class="icon" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-        <span class="badge" id="notifBadge">4</span>
+        <span class="badge hide" id="notifBadge">0</span>
       </button>
       <button class="iconbtn" data-nav="profile" aria-label="Your profile" style="padding:0;overflow:hidden">
         <span class="avatar c1" style="width:40px;height:40px;font-size:15px">J</span>
@@ -517,9 +517,9 @@
     <section class="view" id="view-business">
       <div class="view-head"><div><h2>Business &amp; Ads</h2><p>Pages, advertising and premium tools — how NEXT earns while staying free for people.</p></div></div>
       <div class="stat-row">
-        <div class="card stat"><b id="statReach">48.2K</b><span>Ad reach · 7 days</span></div>
-        <div class="card stat"><b id="statClicks">1,914</b><span>Link clicks</span></div>
-        <div class="card stat"><b id="statLeads">126</b><span>New leads</span></div>
+        <div class="card stat"><b id="statReach">0</b><span>Your ads</span></div>
+        <div class="card stat"><b id="statClicks">0</b><span>Ad clicks</span></div>
+        <div class="card stat"><b id="statLeads">0</b><span>Business pages</span></div>
       </div>
       <div class="card" style="margin-bottom:14px;overflow:hidden">
         <h3 style="margin:14px 14px 4px;font-size:15.5px">Your business pages</h3>
@@ -575,7 +575,7 @@
           <span class="avatar av-72 c1">J</span>
           <h2>Jared</h2>
           <p>Philadelphia, PA · Builder · Electrician · Working on NEXT, OrbitOS &amp; EdgeBoard</p>
-          <div class="profile-stats"><span><b>312</b> friends</span><span><b>148</b> following</span><span><b id="profilePostCount">0</b> posts by you</span></div>
+          <div class="profile-stats"><span><b>0</b> followers</span><span><b>0</b> following</span><span><b id="profilePostCount">0</b> posts by you</span></div>
         </div>
       </div>
       <h3 style="margin:0 2px 10px;font-size:16px">Your posts</h3>
@@ -592,21 +592,11 @@
       </div>
       <div class="card rail-card">
         <h3>Trending on NEXT</h3>
-        <div class="trend-row"><b>#BuildInPublic</b><span>12.4K posts</span></div>
-        <div class="trend-row"><b>Eagles game day</b><span>8.1K posts · Philadelphia</span></div>
-        <div class="trend-row"><b>#SmallBusinessSaturday</b><span>5.7K posts</span></div>
-        <div class="trend-row"><b>Philly food trucks</b><span>3.2K posts</span></div>
-      </div>
-      <div class="card ad-card">
-        <img src="" data-next-img="0" alt="Teal mountain bike leaning against a brick wall" />
-        <div class="ad-body"><span class="spon-pill">Sponsored</span><b style="display:block;margin-top:6px">Trailhead Bikes — Spring Tune-Up $49</b>
-        <p>Full safety check, gear tune and brake bleed. Book in two taps.</p>
-        <button class="btn btn-ghost btn-sm" data-ad-cta>Book now</button></div>
+        <div class="trend-row"><span>Trending fills in from real NEXT posts once you log in.</span></div>
       </div>
       <div class="card rail-card">
         <h3>Coming up</h3>
-        <div class="trend-row"><b>Old City Food Truck Night</b><span>Fri, Dec 18 · 5:00 PM</span></div>
-        <div class="trend-row"><b>Makers Market &amp; Craft Fair</b><span>Sat, Dec 19 · 10:00 AM</span></div>
+        <div class="trend-row"><span>Real events from NEXT members show here.</span></div>
         <button class="btn btn-ghost btn-sm" data-nav="events" style="margin-top:8px">See all events</button>
       </div>
     </div>
@@ -618,7 +608,7 @@
   <button data-nav="home" class="active"><svg class="icon" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
   <button data-nav="watch"><svg class="icon" viewBox="0 0 24 24"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Watch</button>
   <button data-nav="marketplace"><svg class="icon" viewBox="0 0 24 24"><path d="M3 9l1.7-5h14.6L21 9M3 9v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9M3 9h18M9 21v-6h6v6"/></svg>Shop</button>
-  <button data-nav="messages"><svg class="icon" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Chats<span class="badge" id="msgBadgeM">2</span></button>
+  <button data-nav="messages"><svg class="icon" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Chats<span class="badge hide" id="msgBadgeM">0</span></button>
   <button id="moreBtn"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
 </nav>
 
@@ -822,7 +812,7 @@ function icon(name, cls){ return '<svg class="icon '+(cls||"")+'" viewBox="0 0 2
 function avatarHTML(p, size){ return '<span class="avatar '+(size||"av-40")+' '+p.color+'">'+p.initials+'</span>'; }
 function personOf(post){
   if(post.bizName) return { name:post.bizName, initials:post.bizName.split(" ").map(w=>w[0]).slice(0,2).join("").toUpperCase(), color:"c5" };
-  return post.who==="me" ? ME : PEOPLE[post.who];
+  return post.who==="me" ? ME : (PEOPLE[post.who] || { name:"NEXT member", initials:"N", color:"c2" });
 }
 function timeLabel(mins){
   if(mins<60) return mins+"m";
@@ -922,7 +912,7 @@ document.querySelectorAll("[data-next-img]").forEach(el=>{el.src=NEXT_IMGS[Numbe
 let feedMode = "foryou";
 function postMatchesMode(p){
   if(feedMode==="friends") return p.rel==="friend" || p.who==="me";
-  if(feedMode==="following") return p.rel==="following" || p.rel==="page";
+  if(feedMode==="following") return p.rel==="following" || p.rel==="friend" || p.rel==="page" || p.who==="me";
   if(feedMode==="saved") return p.saved;
   return true;
 }
@@ -933,7 +923,7 @@ function sortedPosts(list){
   return arr;
 }
 function commentHTML(c){
-  const p = c.who==="me" ? ME : PEOPLE[c.who];
+  const p = c.who==="me" ? ME : (PEOPLE[c.who] || { name:"NEXT member", initials:"N", color:"c2" });
   return '<div class="comment">'+avatarHTML(p,"av-34")+'<div class="bubble"><b>'+esc(p.name)+'</b><p>'+esc(c.text)+'</p></div></div>';
 }
 function commentLabel(n){ return n+(n===1?" comment":" comments"); }
@@ -949,7 +939,7 @@ function postHTML(p){
     '</div>'+
     '<p class="post-text">'+esc(p.text)+'</p>'+
     (p.img ? '<img class="post-img" src="'+p.img+'" alt="'+esc(p.imgAlt||"")+'" loading="lazy" />' : "")+
-    '<div class="post-counts"><span data-count="likes">'+likeLabel(p.likes)+'</span><span data-count="comments">'+commentLabel(p.comments.length)+'</span><span>'+p.shares+' shares</span></div>'+
+    '<div class="post-counts"><span data-count="likes">'+likeLabel(p.likes)+'</span><span data-count="comments">'+commentLabel(p.comments.length)+'</span></div>'+
     '<div class="post-actions">'+
       '<button class="p-action'+(p.liked?" liked":"")+'" data-act="like">'+icon("heart", p.liked?"fill":"")+'<span>Like</span></button>'+
       '<button class="p-action" data-act="comment">'+icon("comment")+'<span>Comment</span></button>'+
@@ -1018,7 +1008,7 @@ function syncPost(post){
     saveBtn.innerHTML = icon("bookmark", post.saved?"fill":"")+"<span>"+(post.saved?"Saved":"Save")+"</span>";
     card.querySelector('[data-count="likes"]').textContent = likeLabel(post.likes);
     card.querySelector('[data-count="comments"]').textContent = commentLabel(post.comments.length);
-    card.querySelectorAll(".post-counts span")[2].textContent = post.shares+" shares";
+    const shareSpan = card.querySelectorAll(".post-counts span")[2]; if(shareSpan) shareSpan.textContent = "";
   });
 }
 document.getElementById("mainCol").addEventListener("submit", e=>{
@@ -1071,10 +1061,11 @@ document.getElementById("aiDraftBtn").addEventListener("click", ()=>{
 const searchInput = document.getElementById("searchInput");
 let searchTimer = null;
 searchInput.addEventListener("input", ()=>{
+  if(window.NEXT && window.NEXT.user && window.NEXT.user()) return;
   clearTimeout(searchTimer);
   searchTimer = setTimeout(runSearch, 180);
 });
-searchInput.addEventListener("focus", ()=>{ if(searchInput.value.trim()) runSearch(); });
+searchInput.addEventListener("focus", ()=>{ if(window.NEXT && window.NEXT.user && window.NEXT.user()) return; if(searchInput.value.trim()) runSearch(); });
 function runSearch(){
   const q = searchInput.value.trim().toLowerCase();
   if(!q){ showView("home"); return; }
@@ -1149,6 +1140,7 @@ function renderChat(){
   body.scrollTop = body.scrollHeight;
 }
 function updateBadges(){
+  if(window.NEXT && window.NEXT.user && window.NEXT.user()) return;
   const m = totalUnreadMsgs();
   [["msgBadge"],["msgBadgeM"]].forEach(([id])=>{ const el=document.getElementById(id); el.textContent=m; el.classList.toggle("hide", m===0); });
   const n = NOTIFS.filter(x=>x.unread).length;
@@ -1330,7 +1322,7 @@ const AI_IDEAS = {
     "Good food, good people, zero leftovers. #HomeCooks #WeeknightWins"
   ],
   discover: [
-    "Based on your activity, here are your top matches:\n\n• Community: Sport Bike Rescue & Rebuilds (2.1K members) — matches your garage posts\n• Person: Priya Nair — chef & creator, followed by 3 of your friends\n• Video: “Lisbon in 48 hours” by Maya Torres — 212K views, trending with your friends\n• Event: Makers Market & Craft Fair, Saturday in Fishtown",
+    "Here is how discovery works on NEXT:\n\n• Smart picks on Home rank real members and groups by your interests and follows\n• Trending shows real hashtags from real posts\n• Search ranks people, posts, groups and listings on your phone\n\nSet your interests on your profile and the picks get sharper.",
   ],
   business: [
     "Ad draft for Quarter Turn Garage:\n\n“Winter is coming for your bike. Storage + full service + spring-ready check — one flat price, zero spring surprises. Kensington, Philly. Book in two taps.”\n\nSuggested audience: Car & bike fans within 15 miles · Suggested budget: $10/day",
@@ -1367,6 +1359,7 @@ document.getElementById("aiForm").addEventListener("submit", e=>{
 });
 document.getElementById("aiAgain").addEventListener("click", ()=>showAI(aiKind, document.getElementById("aiOutTitle").textContent, aiGenerate(aiKind)));
 document.getElementById("aiUsePost").addEventListener("click", ()=>{
+  if(!aiLastText){ toast("Generate something first, then use it as your post."); return; }
   showView("home");
   composerText.value = aiLastText.split("\n")[0].length > 200 ? aiLastText.slice(0, 280) : aiLastText;
   postBtn.disabled = !composerText.value.trim();
