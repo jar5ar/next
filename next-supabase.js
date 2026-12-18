@@ -493,7 +493,8 @@
 
   // Shared handle for next-live.js (calls, video generator, every section).
   window.NEXT = { db: db, user: function () { return me; },
-                  profile: function () { return myProfile; } };
+                  profile: function () { return myProfile; },
+                  loadFeed: loadFeed };
   db.auth.getSession().then(function (r) { onSession(r.data.session); });
   db.auth.onAuthStateChange(function (_event, session) { onSession(session); });
 })();

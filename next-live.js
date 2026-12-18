@@ -107,7 +107,17 @@
 
   /* ---------------------------------------------------------- upload helper */
   function upload(file, folder) {
-    var ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+    var ext = (file.name.split(".").pop() || "").toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+    if (!ext || ext.length > 5 || ext === file.name.toLowerCase()) {
+      // Android pickers can hand back names with no extension; derive it
+      // from the MIME type so storage/rendering still recognise the file.
+      var mime = { "image/jpeg": "jpg", "image/png": "png",
+        "image/gif": "gif", "image/webp": "webp", "image/heic": "heic",
+        "image/heif": "heif", "video/mp4": "mp4", "video/webm": "webm",
+        "video/quicktime": "mov" };
+      ext = mime[file.type] || "bin";
+    }
     var path = me.id + "/" + folder + "-" + Date.now() + "." + ext;
     return db.storage.from("next-media").upload(path, file,
       { contentType: file.type || "application/octet-stream" })
@@ -118,9 +128,37 @@
     return new Promise(function (res) {
       var i = document.createElement("input");
       i.type = "file"; i.accept = accept;
-      i.onchange = function () { res(i.files[0] || null); };
+      // Must be in the DOM: Android Chrome can silently ignore click()
+      // on a detached file input, so tapping Photo did nothing at all.
+      // Off-screen but NOT display:none (some browsers ignore that too).
+      i.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;" +
+        "width:1px;height:1px";
+      i.setAttribute("aria-hidden", "true");
+      var done = false;
+      function finish(f) {
+        if (done) return; done = true;
+        window.removeEventListener("focus", onFocus);
+        if (i.parentNode) i.parentNode.removeChild(i);
+        res(f || null);
+      }
+      function onFocus() {
+        // Picker closed. Give onchange a beat to fire first (order varies
+        // by browser), then treat no file as a cancel — never hang silent.
+        setTimeout(function () {
+          finish(i.files && i.files[0] ? i.files[0] : null);
+        }, 700);
+      }
+      i.onchange = function () { finish(i.files[0] || null); };
+      i.oncancel = function () { finish(null); };
+      document.body.appendChild(i);
+      window.addEventListener("focus", onFocus);
       i.click();
     });
+  }
+  function refreshFeed() {
+    if (window.NEXT && typeof window.NEXT.loadFeed === "function")
+      return window.NEXT.loadFeed();
+    return Promise.resolve();
   }
   function copyText(t, doneMsg) {
     function fallback() {
@@ -488,7 +526,7 @@
           genState("Posted — see it in Watch.");
           toast("Your video is live on NEXT.");
           loadWatch();
-          if (typeof loadFeed === "function") { /* adapter realtime reloads */ }
+          refreshFeed();
         }).catch(function (e) { fail("Posting video", e);
           var pb = $("#nxGenPost"); if (pb) pb.disabled = false;
           genState("Posting failed — tap Post to NEXT to retry."); });
@@ -1241,25 +1279,38 @@
       stop(e);
       var act = t.dataset.composerAct;
       if (act === "live") { goLive(); return; }
+      toast(act === "photo" ? "Pick a photo…" : "Pick a video…");
       pickFile(act === "photo" ? "image/*" : "video/*").then(function (f) {
-        if (!f) return;
+        if (!f) {
+          toast("No " + act + " picked — tap " +
+            (act === "photo" ? "Photo" : "Video") + " to try again.");
+          return;
+        }
         toast("Uploading " + act + "…");
+        var aud = "public";
         upload(f, act).then(function (url) {
-          var text = $("#composerText").value.trim() ||
+          var textEl = $("#composerText");
+          var text = (textEl ? textEl.value.trim() : "") ||
             (act === "photo" ? "New photo" : "New video");
           var audEl2 = $("#nxAudience");
-          var row = { author_id: me.id, body: text,
-                      audience: audEl2 ? audEl2.value : "public",
+          aud = audEl2 ? audEl2.value : "public";
+          var row = { author_id: me.id, body: text, audience: aud,
                       kind: act === "video" ? "video" : "post" };
           if (act === "photo") row.image_url = url; else row.video_url = url;
           return db.from("posts").insert(row).then(function (r) {
             if (r.error) throw r.error; });
         }).then(function () {
-          $("#composerText").value = "";
-          toast("Posted — everybody on NEXT can see it.");
-          loadWatch();
+          var textEl2 = $("#composerText");
+          if (textEl2) textEl2.value = "";
+          toast(aud === "public"
+            ? "Posted — everybody on NEXT can see it."
+            : "Posted to your " + aud + " audience.");
+          // Photo posts live in the feed; video also belongs in Watch.
+          // (Was loadWatch() only, so a posted photo never appeared.)
+          refreshFeed();
+          if (act === "video") loadWatch();
         }).catch(function (err) { fail("Posting " + act, err); });
-      });
+      }).catch(function (err) { fail("Picking " + act, err); });
       return;
     }
     if ((t = e.target.closest("#goLiveBtn"))) { stop(e); goLive(); return; }
@@ -1390,7 +1441,7 @@
       if (s && s.add) {
         stop(e);
         pickFile("image/*").then(function (f) {
-          if (!f) return;
+          if (!f) { toast("No photo picked — tap + to add a story."); return; }
           toast("Posting story…");
           upload(f, "story").then(function (url) {
             return db.from("stories").insert({ author_id: me.id, image_url: url })

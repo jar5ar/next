@@ -93,7 +93,27 @@
       var i = document.createElement("input");
       i.type = "file"; i.accept = accept;
       if (capture) i.setAttribute("capture", capture);
-      i.onchange = function () { res(i.files[0] || null); };
+      // In-DOM (not display:none): Android Chrome can silently ignore
+      // click() on a detached file input. Cancel resolves null, never hangs.
+      i.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;" +
+        "width:1px;height:1px";
+      i.setAttribute("aria-hidden", "true");
+      var done = false;
+      function finish(f) {
+        if (done) return; done = true;
+        window.removeEventListener("focus", onFocus);
+        if (i.parentNode) i.parentNode.removeChild(i);
+        res(f || null);
+      }
+      function onFocus() {
+        setTimeout(function () {
+          finish(i.files && i.files[0] ? i.files[0] : null);
+        }, 700);
+      }
+      i.onchange = function () { finish(i.files[0] || null); };
+      i.oncancel = function () { finish(null); };
+      document.body.appendChild(i);
+      window.addEventListener("focus", onFocus);
       i.click();
     });
   }
@@ -455,7 +475,7 @@
   /* ------------------------------------------------ upload / record / snap */
   function uploadVideo(kind) {
     pickFile("video/*").then(function (f) {
-      if (!f) return;
+      if (!f) { toast("No video picked — tap upload to try again."); return; }
       var title = prompt(kind === "clip" ? "Clip caption:" : "Video title:",
         f.name.replace(/\.[^.]+$/, ""));
       if (title === null) return;
@@ -539,7 +559,7 @@
   }
   function quickSnap() {
     pickFile("image/*", "environment").then(function (f) {
-      if (!f) return;
+      if (!f) { toast("No photo picked — tap snap to try again."); return; }
       var where = prompt("Post this snap as: type moment (24h story), " +
         "photo (feed post) — anything else cancels.", "moment");
       if (!where) return;
