@@ -74,8 +74,9 @@
     '<form id="nextAuthForm" style="background:#fff;color:#111;border-radius:18px;' +
     'max-width:380px;width:100%;padding:26px;font-family:system-ui">' +
     '<div style="font-size:30px;font-weight:800;letter-spacing:-.5px">NEXT</div>' +
-    '<p style="margin:6px 0 18px;color:#445">Free for everybody. One account, ' +
-    'your posts show up for everyone on NEXT.</p>' +
+    '<p style="margin:6px 0 18px;color:#445"><b>Guest preview</b> — ' +
+    'you are not logged in and the preview behind this is not your account. ' +
+    'Free for everybody. One account, your posts show up for everyone on NEXT.</p>' +
     '<div id="nextAuthNameWrap" style="display:none">' +
     '<label style="display:block;font-weight:600;margin:10px 0 4px">Your name</label>' +
     '<input id="nextAuthName" autocomplete="name" maxlength="60" ' +
@@ -188,6 +189,8 @@
     rememberPerson(me.id, myProfile.display_name, myProfile.username, myProfile.color);
 
     document.querySelectorAll(".me-chip b").forEach(function (el) { el.textContent = ME.name; });
+    document.querySelectorAll(".me-chip span span").forEach(function (el) {
+      el.textContent = "View your profile"; });
     var head = document.querySelector("#view-profile .profile-head");
     if (head) {
       head.querySelector("h2").textContent = ME.name;
@@ -482,6 +485,19 @@
   function onSession(session) {
     if (!session) {
       me = null; myProfile = null; bootedFor = null;
+      // Signed out = Guest preview, never a fake named profile.
+      ME.name = "Guest"; ME.initials = "G";
+      document.querySelectorAll(".me-chip b").forEach(function (el) {
+        el.textContent = "Guest"; });
+      document.querySelectorAll(".me-chip span span").forEach(function (el) {
+        el.textContent = "Guest preview — log in"; });
+      var gh = document.querySelector("#view-profile .profile-head");
+      if (gh) { gh.querySelector("h2").textContent = "Guest";
+        gh.querySelector("p").textContent =
+          "Guest preview — this is not an account. Log in or create yours free.";
+        var gav = gh.querySelector(".avatar"); if (gav) gav.textContent = "G"; }
+      var gc = document.getElementById && document.getElementById("composerText");
+      if (gc) gc.placeholder = "Log in to post on NEXT";
       gate.style.display = "flex";
       return;
     }

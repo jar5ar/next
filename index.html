@@ -380,8 +380,8 @@
         <svg class="icon" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span class="badge hide" id="notifBadge">0</span>
       </button>
-      <button class="iconbtn" data-nav="profile" aria-label="Your profile" style="padding:0;overflow:hidden">
-        <span class="avatar c1" style="width:40px;height:40px;font-size:15px">J</span>
+      <button class="iconbtn" data-nav="profile" aria-label="Guest preview — log in" style="padding:0;overflow:hidden">
+        <span class="avatar c1" style="width:40px;height:40px;font-size:15px">G</span>
       </button>
     </div>
   </div>
@@ -392,8 +392,8 @@
   <aside class="sidenav">
     <div class="sticky">
       <button class="me-chip" data-nav="profile">
-        <span class="avatar av-40 c1">J</span>
-        <span><b>Jared</b><span>View your profile</span></span>
+        <span class="avatar av-40 c1">G</span>
+        <span><b>Guest</b><span>Guest preview — log in</span></span>
       </button>
       <nav class="navlist" id="sideNav" aria-label="Main"></nav>
       <div class="side-note"><b>NEXT is free for everyone.</b><br/>Businesses grow here with ads, premium tools and Marketplace services — people never pay to connect.</div>
@@ -416,8 +416,8 @@
 
       <div class="card composer">
         <div class="composer-row">
-          <span class="avatar av-40 c1">J</span>
-          <textarea id="composerText" rows="2" placeholder="What's on your mind, Jared?" aria-label="Write a post"></textarea>
+          <span class="avatar av-40 c1">G</span>
+          <textarea id="composerText" rows="2" placeholder="Log in to post on NEXT" aria-label="Write a post"></textarea>
         </div>
         <div class="composer-foot">
           <button class="chip-btn" data-composer-act="photo"><svg class="icon" viewBox="0 0 24 24" style="color:var(--teal)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>Photo</button>
@@ -572,13 +572,13 @@
       <div class="card" style="overflow:hidden;margin-bottom:14px">
         <div class="profile-cover"></div>
         <div class="profile-head">
-          <span class="avatar av-72 c1">J</span>
-          <h2>Jared</h2>
-          <p>Philadelphia, PA · Builder · Electrician · Working on NEXT, OrbitOS &amp; EdgeBoard</p>
+          <span class="avatar av-72 c1">G</span>
+          <h2>Guest</h2>
+          <p>Guest preview — this is not an account. Log in or create yours free.</p>
           <div class="profile-stats"><span><b>0</b> followers</span><span><b>0</b> following</span><span><b id="profilePostCount">0</b> posts by you</span></div>
         </div>
       </div>
-      <h3 style="margin:0 2px 10px;font-size:16px">Your posts</h3>
+      <h3 style="margin:0 2px 10px;font-size:16px">Posts</h3>
       <div id="profileFeed"></div>
     </section>
   </main>
@@ -646,7 +646,7 @@ const NEXT_IMG_7="data:image/webp;base64,UklGRqC1AABXRUJQVlA4IJS1AABQWQSdASqEA1g
 const NEXT_IMGS=[NEXT_IMG_0,NEXT_IMG_1,NEXT_IMG_2,NEXT_IMG_3,NEXT_IMG_4,NEXT_IMG_5,NEXT_IMG_6,NEXT_IMG_7];
 
 /* ================= NEXT Static — in-memory prototype data ================= */
-const ME = { name:"Jared", initials:"J", color:"c1" };
+const ME = { name:"Guest", initials:"G", color:"c1" };
 
 const PEOPLE = {
   maya:  { name:"Maya Torres",  initials:"MT", color:"c2", sub:"Friend · Photographer" },
@@ -1415,11 +1415,11 @@ if(window.innerWidth >= 760){ document.getElementById("chatWrap").classList.add(
      next-config.js holds the project URL + publishable key (public by design;
      RLS protects the data). Never add a secret/service-role key here. -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="next-config.js?v=20261218d"></script>
-<script src="next-supabase.js?v=20261218d"></script>
-<script src="next-live.js?v=20261218d"></script>
-<script src="next-complete.js?v=20261218d"></script>
-<script src="next-platforms.js?v=20261218d"></script>
+<script src="next-config.js?v=20261218e"></script>
+<script src="next-supabase.js?v=20261218e"></script>
+<script src="next-live.js?v=20261218e"></script>
+<script src="next-complete.js?v=20261218e"></script>
+<script src="next-platforms.js?v=20261218e"></script>
 <footer style="text-align:center;padding:18px 12px 90px;font-size:12px;opacity:.65">
   © 2026 NEXT. All rights reserved. NEXT, Clips, Moments, Watch, Live and Talk are original to NEXT — no copying, resale, or reuse of code, name, or design without written permission from the owner.
 </footer>
