@@ -311,6 +311,21 @@
   }
 
   /* ------------------------------------------------ profile & privacy */
+  function renderProfileAvatar() {
+    var head = $("#view-profile .profile-head"); if (!head) return;
+    var av = head.querySelector(".avatar");
+    if (av && myProfile && myProfile.avatar_url) {
+      av.innerHTML = "<img src='" + esc(myProfile.avatar_url) +
+        "' alt='Profile picture' style='width:100%;height:100%;object-fit:cover;border-radius:50%'>";
+    }
+    if (!$("#nxcAvatarBtn")) {
+      var b = document.createElement("button");
+      b.id = "nxcAvatarBtn"; b.className = "btn btn-brand btn-sm";
+      b.setAttribute("data-nxc", "avatar");
+      b.textContent = "📷 Change profile picture";
+      b.style.marginTop = "10px"; head.appendChild(b);
+    }
+  }
   function injectProfile() {
     var view = $("#view-profile"); if (!view || $("#nxcProfile")) return;
     var card = document.createElement("div");
@@ -339,7 +354,10 @@
       "Save profile & privacy</button></div>" +
       "<div id='nxcBlocked'><p class='nxc-note'>Blocked people load here.</p></div>" +
       "<div id='nxcSupporters'></div>";
-    view.appendChild(card);
+    var headCard = view.querySelector(".card");
+    if (headCard && headCard.nextSibling) view.insertBefore(card, headCard.nextSibling);
+    else view.appendChild(card);
+    renderProfileAvatar();
     renderInterestChips($("#nxcProfileInterests"), myProfile.interests || []);
     $("#nxcAcctType").value = myProfile.account_type || "personal";
     $("#nxcVis").value = myProfile.profile_visibility || "public";
@@ -406,7 +424,10 @@
       "Feature a Marketplace listing</button>" +
       "<button class='btn btn-ghost btn-sm' data-nxc='creator-mode'>" +
       "Switch my account to Creator</button></div>";
-    view.appendChild(card);
+    var headCard = view.querySelector(".card");
+    if (headCard && headCard.nextSibling) view.insertBefore(card, headCard.nextSibling);
+    else view.appendChild(card);
+    renderProfileAvatar();
   }
 
   /* ------------------------------------------------ marketplace featured */
@@ -468,7 +489,10 @@
       "Draft a post from my interests</button>" +
       "<button class='btn btn-ghost btn-sm' data-nxc='refresh-picks'>" +
       "Refresh my picks</button></div><div id='nxcAIOut'></div>";
-    view.appendChild(card);
+    var headCard = view.querySelector(".card");
+    if (headCard && headCard.nextSibling) view.insertBefore(card, headCard.nextSibling);
+    else view.appendChild(card);
+    renderProfileAvatar();
   }
 
   /* ------------------------------------------------ feed prefs + post tools */
@@ -665,7 +689,11 @@
     } else if (a === "avatar") {
       var input = document.createElement("input");
       input.type = "file"; input.accept = "image/*";
-      input.onchange = function () {
+      input.style.position = "fixed"; input.style.left = "-9999px";
+      document.body.appendChild(input);
+      input.oncancel = function () { input.remove();
+        toast("No picture picked — tap Change profile picture to try again."); };
+      input.onchange = function () { input.remove();
         var f = input.files[0]; if (!f) return;
         var ext = (f.name.split(".").pop() || "jpg").toLowerCase()
           .replace(/[^a-z0-9]/g, "").slice(0, 5) || "jpg";
@@ -676,8 +704,9 @@
           .then(function (r) { if (r.error) throw r.error;
             var url = db.storage.from("next-media")
               .getPublicUrl(path).data.publicUrl;
+            myProfile.avatar_url = url; renderProfileAvatar();
             return saveProfile({ avatar_url: url },
-              "Profile picture saved — reload to see it everywhere."); })
+              "Profile picture saved."); })
           .catch(function (err) { fail("Uploading picture", err); });
       };
       input.click();
