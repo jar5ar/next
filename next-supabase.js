@@ -75,8 +75,9 @@
     'max-width:380px;width:100%;padding:26px;font-family:system-ui">' +
     '<div style="font-size:30px;font-weight:800;letter-spacing:-.5px">NEXT</div>' +
     '<p style="margin:6px 0 18px;color:#445"><b>Guest preview</b> — ' +
-    'you are not logged in and the preview behind this is not your account. ' +
-    'Free for everybody. One account, your posts show up for everyone on NEXT.</p>' +
+    'browse NEXT free first: feed, Clips, Watch, Marketplace and Communities. ' +
+    'You are not logged in and this is not an account. Log in or create a ' +
+    'free account to post, comment, message, like, join and buy or sell.</p>' +
     '<div id="nextAuthNameWrap" style="display:none">' +
     '<label style="display:block;font-weight:600;margin:10px 0 4px">Your name</label>' +
     '<input id="nextAuthName" autocomplete="name" maxlength="60" ' +
@@ -100,18 +101,141 @@
     'border:0;background:none;color:#445;font-weight:600">Forgot password?</button>' +
     '<button id="nextAuthToggle" type="button" style="width:100%;margin-top:10px;padding:10px;' +
     'border:0;background:none;color:#1463ff;font-weight:600">New to NEXT? Create account</button>' +
+    '<button id="nextAuthClose" type="button" style="width:100%;margin-top:4px;padding:10px;' +
+    'border:1px solid #ccd;border-radius:10px;background:#fff;color:#111;font-weight:700">' +
+    'Keep browsing as guest</button>' +
     "</form>";
   document.body.appendChild(gate);
 
   var mode = "login";
   var msg = gate.querySelector("#nextAuthMsg");
-  gate.querySelector("#nextAuthToggle").addEventListener("click", function () {
-    mode = mode === "login" ? "signup" : "login";
-    gate.querySelector("#nextAuthNameWrap").style.display = mode === "signup" ? "" : "none";
+
+  /* ------------------------------------------- guest-first browsing
+     Signed-out visitors SEE NEXT first (feed, Clips, Watch, Marketplace,
+     Communities). The auth form is a modal shown only when a guest tries
+     an action that needs an account, or taps Log in / Create account. */
+  var guestBar = document.createElement("div");
+  guestBar.id = "nextGuestBar";
+  guestBar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);" +
+    "bottom:78px;z-index:90;display:none;align-items:center;gap:10px;" +
+    "background:#111827;color:#fff;border-radius:999px;padding:8px 8px 8px 16px;" +
+    "font:600 13px system-ui;box-shadow:0 8px 30px rgba(0,0,0,.35);" +
+    "max-width:calc(100vw - 24px);white-space:nowrap";
+  guestBar.innerHTML =
+    "<span>Guest preview — browse free</span>" +
+    '<button id="nextGuestLogin" type="button" style="border:0;border-radius:999px;' +
+    'padding:8px 14px;background:#fff;color:#111;font-weight:700">Log in</button>' +
+    '<button id="nextGuestSignup" type="button" style="border:0;border-radius:999px;' +
+    'padding:8px 14px;background:#1463ff;color:#fff;font-weight:700">Create account</button>';
+  document.body.appendChild(guestBar);
+
+  var guestHub = null;
+  function injectGuestHub() {
+    if (guestHub) { guestHub.style.display = ""; return; }
+    var home = document.querySelector("#view-home");
+    if (!home) return;
+    guestHub = document.createElement("div");
+    guestHub.id = "nextGuestHub";
+    guestHub.className = "card";
+    guestHub.style.cssText = "padding:16px;margin-bottom:14px";
+    guestHub.innerHTML =
+      "<h2 style='margin:0 0 4px;font-size:20px'>Welcome to NEXT</h2>" +
+      "<p style='margin:0 0 12px;color:#445'>Everything in one app. " +
+      "Look around free — no account needed to browse.</p>" +
+      "<div style='display:flex;gap:8px;flex-wrap:wrap'>" +
+      [["watch", "🎬 Clips"], ["watch", "▶️ Watch"],
+       ["marketplace", "🛍️ Marketplace"], ["groups", "👥 Communities"]]
+        .map(function (x) {
+          return "<button type='button' class='btn btn-ghost btn-sm' " +
+            "data-guest-nav='" + x[0] + "'>" + x[1] + "</button>";
+        }).join("") + "</div>";
+    home.insertBefore(guestHub, home.firstChild);
+  }
+
+  function setMode(next) {
+    mode = next;
+    gate.querySelector("#nextAuthNameWrap").style.display =
+      mode === "signup" ? "" : "none";
     gate.querySelector("#nextAuthSubmit").textContent =
       mode === "signup" ? "Create my NEXT account" : "Log in";
-    this.textContent = mode === "signup"
+    gate.querySelector("#nextAuthToggle").textContent = mode === "signup"
       ? "Already have an account? Log in" : "New to NEXT? Create account";
+  }
+  function showAuth(reason, startMode) {
+    if (startMode) setMode(startMode);
+    msg.style.color = "#1463ff";
+    msg.textContent = reason || "";
+    gate.style.display = "flex";
+    var email = gate.querySelector("#nextAuthEmail");
+    if (email && email.focus) email.focus();
+  }
+  function hideAuth() { gate.style.display = "none"; }
+  gate.querySelector("#nextAuthClose").addEventListener("click", hideAuth);
+  gate.addEventListener("click", function (e) { if (e.target === gate) hideAuth(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") hideAuth();
+  });
+  guestBar.querySelector("#nextGuestLogin").addEventListener("click", function () {
+    showAuth("", "login");
+  });
+  guestBar.querySelector("#nextGuestSignup").addEventListener("click", function () {
+    showAuth("", "signup");
+  });
+
+  /* Actions that need an account. Everything else — browsing Home,
+     Clips/Watch, Marketplace, Communities, Events, search, share —
+     stays open to guests. Capture phase so demo handlers never fire. */
+  var GATED = [
+    ["[data-nav='messages']", "Log in to message people on NEXT."],
+    ["[data-nav='notifications']", "Log in to see your notifications."],
+    ["[data-nav='profile']", "Create your free NEXT profile, or log in."],
+    ["#postBtn", "Log in to post on NEXT."],
+    ["[data-composer-act]", "Log in to post photos, videos or go live."],
+    ["#aiDraftBtn", "Log in to use NEXT AI."],
+    ["[data-act='like']", "Log in to like posts."],
+    ["[data-act='save']", "Log in to save posts."],
+    ["[data-act='comment']", "Log in to comment."],
+    ["[data-follow]", "Log in to follow people."],
+    ["[data-real-follow]", "Log in to follow people."],
+    ["#createGroupBtn", "Log in to create a community."],
+    ["[data-join]", "Log in to join communities."],
+    ["#sellBtn", "Log in to sell on Marketplace."],
+    ["[data-msg-seller]", "Log in to message sellers."],
+    ["#goLiveBtn", "Log in to go live."],
+    ["[data-rsvp]", "Log in to RSVP to events."],
+    ["#markReadBtn", "Log in to see your notifications."],
+    ["#chatCall", "Log in to call people on NEXT."],
+    ["#chatVideo", "Log in to video-call people on NEXT."]
+  ];
+  document.addEventListener("click", function (e) {
+    if (me) return;
+    var nav = e.target.closest && e.target.closest("[data-guest-nav]");
+    if (nav) {
+      var target = document.querySelector(
+        "#bottomNav [data-nav='" + nav.dataset.guestNav + "']") ||
+        document.querySelector("[data-nav='" + nav.dataset.guestNav + "']");
+      if (target) target.click();
+      return;
+    }
+    for (var i = 0; i < GATED.length; i++) {
+      if (e.target.closest && e.target.closest(GATED[i][0])) {
+        e.preventDefault(); e.stopPropagation();
+        showAuth(GATED[i][1]);
+        return;
+      }
+    }
+  }, true);
+  document.addEventListener("submit", function (e) {
+    if (me) return;
+    if (e.target.closest &&
+        e.target.closest("[data-comment-form],#chatForm,#sellForm,#adForm")) {
+      e.preventDefault(); e.stopPropagation();
+      showAuth("Log in to join in on NEXT — browsing stays free.");
+    }
+  }, true);
+
+  gate.querySelector("#nextAuthToggle").addEventListener("click", function () {
+    setMode(mode === "login" ? "signup" : "login");
     msg.style.color = "#b00020"; msg.textContent = "";
   });
 
@@ -498,10 +622,14 @@
         var gav = gh.querySelector(".avatar"); if (gav) gav.textContent = "G"; }
       var gc = document.getElementById && document.getElementById("composerText");
       if (gc) gc.placeholder = "Log in to post on NEXT";
-      gate.style.display = "flex";
+      hideAuth();
+      guestBar.style.display = "flex";
+      injectGuestHub();
       return;
     }
-    gate.style.display = "none";
+    hideAuth();
+    guestBar.style.display = "none";
+    if (guestHub) guestHub.style.display = "none";
     document.dispatchEvent(new CustomEvent("next:session",
       { detail: { user: session.user } }));
     if (bootedFor === session.user.id) return;
@@ -527,7 +655,8 @@
   }
 
   // Shared handle for next-live.js (calls, video generator, every section).
-  window.NEXT = { db: db, user: function () { return me; },
+  window.NEXT = { db: db, showAuth: showAuth,
+                  user: function () { return me; },
                   profile: function () { return myProfile; },
                   loadFeed: loadFeed };
   db.auth.getSession().then(function (r) { onSession(r.data.session); });
