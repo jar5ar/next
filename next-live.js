@@ -463,7 +463,8 @@
       "<div class='field'><label>Seconds</label><select id='nxGenSec'>" +
       "<option>3</option><option>4</option><option>5</option></select></div></div>" +
       "<button class='btn btn-brand' id='nxGenBtn' type='button'>Generate video</button> " +
-      "<span id='nxGenState' style='font-size:13px;color:var(--ink2)'></span>" +
+      "<div id='nxGenState' aria-live='polite' style='font-size:15px;font-weight:700;" +
+      "margin-top:10px;min-height:20px'></div>" +
       "<div id='nxGenOut'></div>" +
       "<p class='nx-note'>AI generation runs on free Hugging Face GPU when the " +
       "ShortsForge space is awake (shared quota, can queue). If it's asleep or " +
@@ -492,9 +493,13 @@
     var file = $("#nxGenImg").files[0] || null;
     var prompt = $("#nxGenPrompt").value.trim();
     var tpl = $("#nxGenTpl").value, secs = +$("#nxGenSec").value;
-    if (!file && !prompt) { toast("Add a photo or type what should happen."); return; }
-    var btn = $("#nxGenBtn"); btn.disabled = true;
-    genState("Checking free AI GPU…");
+    if (!file && !prompt) { genState("👆 Pick a photo or type what should happen first.");
+      $("#nxGenOut").innerHTML = "<p class='nx-note'>Nothing to generate yet — " +
+        "choose a photo above, type an idea, then tap Generate video.</p>";
+      $("#nxGenPrompt").focus(); return; }
+    var btn = $("#nxGenBtn"); btn.disabled = true; btn.textContent = "⏳ Working…";
+    genState("⏳ Starting — checking free AI GPU (a few seconds)…");
+    btn.scrollIntoView({ block: "nearest" });
     var ai = file ? tryAiVideo(file, prompt, tpl, secs)
                   : Promise.reject(new Error("AI needs a photo"));
     ai.catch(function (e) {
@@ -505,13 +510,30 @@
       if (genUrl) URL.revokeObjectURL(genUrl);
       genUrl = URL.createObjectURL(r.blob);
       $("#nxGenOut").innerHTML =
-        "<video controls playsinline src='" + genUrl + "'></video>" +
+        "<video id='nxGenVid' controls playsinline muted loop autoplay " +
+        "preload='auto' src='" + genUrl + "'></video>" +
         "<p class='nx-note'>" + escH(r.label) + "</p>" +
-        "<div class='nx-row'><button class='btn btn-brand btn-sm' id='nxGenPost'>Post to NEXT</button>" +
+        "<div class='nx-row'><button class='btn btn-ghost btn-sm' id='nxGenPlay'>⏸ Pause</button>" +
+        "<button class='btn btn-brand btn-sm' id='nxGenPost'>Post to NEXT</button>" +
         "<a class='btn btn-ghost btn-sm' download='next-video." +
         (r.blob.type.indexOf("mp4") >= 0 ? "mp4" : "webm") +
         "' href='" + genUrl + "'>Download</a></div>";
-      genState("Done.");
+      genState("✅ Done — preview playing above. Tap Post to NEXT to share it.");
+      var vid = $("#nxGenVid"), playBtn = $("#nxGenPlay");
+      function syncPlay() { playBtn.textContent = vid.paused ? "▶ Play" : "⏸ Pause"; }
+      playBtn.onclick = function () {
+        if (vid.paused) { var pr = vid.play();
+          if (pr && pr.catch) pr.catch(function () {
+            genState("Tap the video itself to play, or Download it below."); }); }
+        else vid.pause(); };
+      vid.addEventListener("play", syncPlay);
+      vid.addEventListener("pause", syncPlay);
+      vid.addEventListener("error", function () {
+        genState("⚠️ Preview would not play here — Download below still works."); });
+      var ap = vid.play();
+      if (ap && ap.catch) ap.catch(function () { syncPlay();
+        genState("✅ Done — tap ▶ Play to watch your video."); });
+      vid.scrollIntoView({ block: "nearest" });
       $("#nxGenPost").onclick = function () {
         this.disabled = true; genState("Posting…");
         var f = new File([genBlob], "next-video." +
@@ -536,7 +558,7 @@
       $("#nxGenOut").innerHTML = "<p class='nx-note'>" +
         escH((e && e.message) || "Video failed") +
         ". Try a JPG/PNG photo, or generate with words only.</p>"; })
-      .then(function () { btn.disabled = false; });
+      .then(function () { btn.disabled = false; btn.textContent = "Generate video"; });
   }
 
   function fetchTimeout(url, opts, ms) {
@@ -554,7 +576,7 @@
     // Gradio queue API. Fails fast if the Space is not deployed/awake.
     var fd = new FormData(); fd.append("files", file);
     return fetchTimeout(SPACE + "/gradio_api/upload",
-        { method: "POST", body: fd }, 10000)
+        { method: "POST", body: fd }, 5000)
       .then(function (r) { if (!r.ok) throw new Error("space offline");
         return r.json(); })
       .then(function (paths) {
@@ -564,7 +586,7 @@
           body: JSON.stringify({ data: [
             { path: paths[0], meta: { _type: "gradio.FileData" } },
             tpl, prompt, "9:16 Shorts 480x832", secs, 20, 42, "" ],
-            fn_index: 0 }) }, 10000);
+            fn_index: 0 }) }, 5000);
       })
       .then(function (r) { if (!r.ok) throw new Error("queue refused");
         return r.json(); })
@@ -572,12 +594,15 @@
         return new Promise(function (resolve, reject) {
           var es = new EventSource(SPACE +
             "/gradio_api/queue/data?session_hash=" + j.event_id);
-          var killer = setTimeout(function () { es.close();
-            reject(new Error("AI timed out")); }, 240000);
+          var waited = 0;
+          var beat = setInterval(function () { waited += 5;
+            genState("⏳ AI generating… " + waited + "s (falls back to motion video at 30s)"); }, 5000);
+          var killer = setTimeout(function () { clearInterval(beat); es.close();
+            reject(new Error("AI timed out")); }, 30000);
           es.onmessage = function (ev) {
             var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
             if (d.msg === "process_completed") {
-              clearTimeout(killer); es.close();
+              clearTimeout(killer); clearInterval(beat); es.close();
               var out = d.output && d.output.data && d.output.data[0];
               var url = out && (out.url || (out.path &&
                 SPACE + "/gradio_api/file=" + out.path));
@@ -590,7 +615,7 @@
               genState("AI generating on free GPU…");
             }
           };
-          es.onerror = function () { clearTimeout(killer); es.close();
+          es.onerror = function () { clearTimeout(killer); clearInterval(beat); es.close();
             reject(new Error("AI stream dropped")); };
         });
       });
@@ -603,44 +628,85 @@
       canvas.width = W; canvas.height = H;
       var ctx = canvas.getContext("2d");
       var img = null;
-      function draw(t) { // t 0..1
-        var g = ctx.createLinearGradient(0, 0, 0, H);
-        g.addColorStop(0, "#16265c"); g.addColorStop(1, "#6d4bd8");
+      function draw(t) { // t 0..1, loops: start frame == end frame
+        var e = 0.5 - 0.5 * Math.cos(t * Math.PI * 2); // smooth in/out, loops
+        var g = ctx.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, "#101c4a"); g.addColorStop(1, "#6d4bd8");
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         if (img) {
-          var zoom = tpl === "Action burst" ? 1 + 0.35 * t
-                   : tpl === "Loop perfect" ? 1.12 + 0.12 * Math.sin(t * Math.PI * 2)
-                   : 1.18 - 0.18 * t;
-          var s = Math.max(W / img.width, H / img.height) * zoom;
-          var w = img.width * s, h = img.height * s;
+          // Background layer: same photo, enlarged + darkened, drifts one way.
+          var bs = Math.max(W / img.width, H / img.height) * 1.35;
           ctx.save();
-          if (tpl === "Product spin") {
-            ctx.translate(W / 2, H / 2);
-            ctx.scale(Math.cos(t * Math.PI * 2) * 0.9 + 0.1, 1);
-            ctx.translate(-W / 2, -H / 2);
-          }
-          ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+          try { ctx.filter = "blur(18px) brightness(.55) saturate(1.2)"; } catch (x) {}
+          ctx.drawImage(img, (W - img.width * bs) / 2 - 26 * Math.sin(t * Math.PI * 2),
+                        (H - img.height * bs) / 2, img.width * bs, img.height * bs);
           ctx.restore();
+          // Foreground subject: fully framed (contain), gentle zoom-in + pan
+          // the other way = parallax. Never zooms away, never leaves frame.
+          var zoom = tpl === "Action burst" ? 1 + 0.10 * e
+                   : tpl === "Product spin" ? 1 + 0.05 * Math.sin(t * Math.PI * 2)
+                   : 1 + 0.09 * e;
+          var fs = Math.min(W / img.width, H / img.height) * zoom;
+          var fw = img.width * fs, fh = img.height * fs;
+          var panX = (tpl === "Hook zoom" ? 14 : 22) * Math.sin(t * Math.PI * 2);
+          var panY = -16 * e + 8 * Math.sin(t * Math.PI * 2);
+          if (tpl === "Action burst") { // small energetic shake, subject stays put
+            panX += 5 * Math.sin(t * Math.PI * 14) * e;
+            panY += 4 * Math.cos(t * Math.PI * 12) * e;
+          }
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 34;
+          ctx.translate(W / 2 + panX, H / 2 + panY);
+          if (tpl === "Product spin")
+            ctx.rotate(0.07 * Math.sin(t * Math.PI * 2)); // sway, never flips away
+          if (tpl === "Come alive")
+            ctx.scale(1 + 0.015 * Math.sin(t * Math.PI * 4),
+                      1 + 0.015 * Math.sin(t * Math.PI * 4)); // breathing
+          ctx.drawImage(img, -fw / 2, -fh / 2, fw, fh);
+          ctx.restore();
+          // Moving light sweep across the subject.
+          var lx = -W * 0.4 + (W * 1.8) * t;
+          var lg = ctx.createLinearGradient(lx, 0, lx + W * 0.45, H);
+          lg.addColorStop(0, "rgba(255,255,255,0)");
+          lg.addColorStop(0.5, "rgba(255,255,255,.14)");
+          lg.addColorStop(1, "rgba(255,255,255,0)");
+          ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
           if (tpl === "Before/after reveal") {
-            ctx.fillStyle = "rgba(255,255,255," + (0.35 * Math.sin(t * Math.PI)) + ")";
-            ctx.fillRect(0, 0, W * t, H);
+            ctx.fillStyle = "rgba(255,255,255," + (0.22 * Math.sin(t * Math.PI)) + ")";
+            ctx.fillRect(0, 0, W * e, H);
           }
         }
-        if (prompt) {
-          ctx.font = "800 34px system-ui"; ctx.textAlign = "center";
-          ctx.shadowColor = "rgba(0,0,0,.8)"; ctx.shadowBlur = 12;
-          ctx.fillStyle = "#fff";
+        // Drifting sparkles for life (deterministic, loop-safe).
+        ctx.fillStyle = "rgba(255,255,255,.75)";
+        for (var i = 0; i < 26; i++) {
+          var sx = ((i * 173) % W) + 18 * Math.sin(t * Math.PI * 2 + i);
+          var sy = ((i * 311 + t * H * (0.25 + (i % 5) * 0.06)) % H);
+          ctx.beginPath(); ctx.arc(sx, sy, 1.6 + (i % 3), 0, 7); ctx.fill();
+        }
+        if (prompt) { // caption slides up + fades in, holds, loops clean
           var words = prompt.split(/\s+/), lines = [""];
           words.forEach(function (w) {
             if ((lines[lines.length - 1] + " " + w).length > 22) lines.push(w);
             else lines[lines.length - 1] += (lines[lines.length - 1] ? " " : "") + w;
           });
-          lines.slice(0, 4).forEach(function (ln, i) {
-            ctx.fillText(ln, W / 2, H - 150 + i * 42); });
-          ctx.shadowBlur = 0;
+          lines = lines.slice(0, 4);
+          var rise = 34 * (1 - Math.min(1, t * 4));
+          var alpha = Math.min(1, t * 4) * (t > 0.92 ? (1 - t) / 0.08 : 1);
+          ctx.save(); ctx.globalAlpha = Math.max(0, alpha);
+          ctx.fillStyle = "rgba(5,10,28,.62)";
+          var bh = lines.length * 44 + 26;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(24, H - 92 - bh + rise, W - 48, bh, 18);
+          else ctx.rect(24, H - 92 - bh + rise, W - 48, bh);
+          ctx.fill();
+          ctx.font = "800 33px system-ui"; ctx.textAlign = "center";
+          ctx.fillStyle = "#fff";
+          lines.forEach(function (ln, i) {
+            ctx.fillText(ln, W / 2, H - 92 - bh + rise + 48 + i * 44); });
+          ctx.restore();
         }
         ctx.font = "800 22px system-ui"; ctx.textAlign = "left";
-        ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText("NEXT", 18, 38);
+        ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fillText("NEXT", 18, 38);
       }
       function record() {
         var stream = canvas.captureStream(30);
@@ -663,7 +729,7 @@
           if (!blob.size) return reject(
             new Error("video recording came out empty — try again"));
           resolve({ blob: blob,
-            label: "Motion video made in your browser (AI GPU was unavailable)." }); };
+            label: "Motion video made in your browser — your photo with pan, zoom and parallax (not AI; AI GPU was unavailable)." }); };
         draw(0);
         rec.start(200);
         var t0 = performance.now();
