@@ -95,6 +95,8 @@
     '<button id="nextAuthSubmit" type="submit" style="width:100%;margin-top:8px;padding:12px;' +
     'border:0;border-radius:10px;background:#1463ff;color:#fff;font-weight:700;font-size:16px">' +
     'Log in</button>' +
+    '<button id="nextAuthForgot" type="button" style="width:100%;margin-top:6px;padding:6px;' +
+    'border:0;background:none;color:#445;font-weight:600">Forgot password?</button>' +
     '<button id="nextAuthToggle" type="button" style="width:100%;margin-top:10px;padding:10px;' +
     'border:0;background:none;color:#1463ff;font-weight:600">New to NEXT? Create account</button>' +
     "</form>";
@@ -112,6 +114,16 @@
     msg.style.color = "#b00020"; msg.textContent = "";
   });
 
+  gate.querySelector("#nextAuthForgot").addEventListener("click", function () {
+    var email = gate.querySelector("#nextAuthEmail").value.trim();
+    if (!email) { msg.textContent = "Type your email first, then tap Forgot password."; return; }
+    db.auth.resetPasswordForEmail(email,
+      { redirectTo: location.origin + location.pathname }).then(function (r) {
+        msg.style.color = r.error ? "#b00020" : "#1463ff";
+        msg.textContent = r.error ? r.error.message
+          : "Reset email sent — check your inbox.";
+      }).catch(function () { msg.textContent = "Network problem — try again."; });
+  });
   gate.querySelector("#nextAuthForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var email = gate.querySelector("#nextAuthEmail").value.trim();
@@ -141,12 +153,15 @@
           msg.textContent = "Account made — check your email to confirm, then log in.";
         }
         // With a session, onAuthStateChange below takes over.
-      });
+      }).catch(function () { done();
+        msg.textContent = "Network problem — check connection and try again."; });
     } else {
       db.auth.signInWithPassword({ email: email, password: password }).then(function (r) {
         done();
-        if (r.error) msg.textContent = r.error.message;
-      });
+        if (r.error) msg.textContent = r.error.message +
+          " Forgot it? Tap Forgot password below.";
+      }).catch(function () { done();
+        msg.textContent = "Network problem — check connection and try again."; });
     }
   });
 
@@ -251,7 +266,7 @@
               bizName: p.biz_name || null,
               title: p.title || null,
               sound: p.sound || null,
-              img: /^https:\/\//.test(p.image_url || "") ? p.image_url : null,
+              img: /^https:\/\/[^\s"'<>]+$/.test(p.image_url || "") ? p.image_url : null,
               imgAlt: "",
               likes: Number(p.like_count) || 0,
               liked: !!p.liked_by_me,
@@ -354,17 +369,7 @@
       var row = { author_id: me.id, body: text.slice(0, 2000),
                   audience: audience };
       db.from("posts").insert(row)
-        .then(function (r) {
-          // Before database update 004, audience is locked to public:
-          // retry honestly as public instead of failing the post.
-          if (r.error && audience !== "public" &&
-              /audience|check|column/i.test(r.error.message || "")) {
-            toast("Private audiences need database update 004 — posting public.");
-            return db.from("posts").insert(
-              { author_id: me.id, body: text.slice(0, 2000) });
-          }
-          return r;
-        })
+        // Never retry a private post as public: fail closed, keep draft.
         .then(function (r) {
           btn.disabled = false;
           if (r.error) return fail("Posting", r.error);
@@ -388,12 +393,14 @@
 
     if (act === "like" || act === "save") {
       e.stopPropagation(); e.preventDefault();
+      if (actBtn.dataset.pending) return; actBtn.dataset.pending = "1";
       var table = act === "like" ? "post_likes" : "post_saves";
       var isOn = act === "like" ? post.liked : post.saved;
       var query = isOn
         ? db.from(table).delete().eq("post_id", postId).eq("user_id", me.id)
         : db.from(table).insert({ post_id: postId, user_id: me.id });
       query.then(function (r) {
+        delete actBtn.dataset.pending;
         if (r.error) return fail(act === "like" ? "Like" : "Save", r.error);
         if (act === "like") { post.liked = !isOn; post.likes += isOn ? -1 : 1; }
         else { post.saved = !isOn; toast(isOn ? "Removed from Saved." : "Saved to your collection."); }
@@ -430,10 +437,12 @@
     var card = form.closest("[data-post]");
     var input = form.querySelector("input");
     var text = input.value.trim();
-    if (!text || !card) return;
+    if (!text || !card || form.dataset.pending) return;
+    form.dataset.pending = "1";
     db.from("comments")
       .insert({ post_id: card.dataset.post, author_id: me.id, body: text.slice(0, 1000) })
       .then(function (r) {
+        delete form.dataset.pending;
         if (r.error) return fail("Comment", r.error);
         input.value = "";
         toast("Comment posted.");
@@ -454,7 +463,17 @@
     b.className = "btn btn-ghost btn-sm";
     b.textContent = "Log out";
     b.style.marginTop = "10px";
-    b.addEventListener("click", function () { db.auth.signOut(); });
+    b.addEventListener("click", function () {
+      b.disabled = true; b.textContent = "Logging out…";
+      db.auth.signOut().then(function (r) {
+        if (r && r.error) { b.disabled = false; b.textContent = "Log out";
+          toast("Logout failed: " + r.error.message); return; }
+        // Full reload: no previous user's posts/messages/profile can leak
+        // to the next account on this phone.
+        location.reload();
+      }).catch(function () { b.disabled = false; b.textContent = "Log out";
+        toast("Logout failed — check connection."); });
+    });
     head.appendChild(b);
   }
 

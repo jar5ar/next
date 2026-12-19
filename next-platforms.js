@@ -74,7 +74,7 @@
   var $$ = function (s, r) { return Array.from((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;"); };
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;"); };
   var db = null, me = null, booted = false, db003 = true;
   var videos = [], profiles = {}, following = {}, liked = {}, saved = {};
   var videoCounts = {};
@@ -835,6 +835,14 @@
       "<div class='nxp-row'><button class='btn btn-brand btn-sm' " +
       "type='submit'>Send</button></div></form>";
     view.appendChild(card);
+    $("#nxpTalkGroup").onchange = function () {
+      // Switching community must never send into the old channel.
+      talkChannelId = null;
+      if (talkSub) { db.removeChannel(talkSub); talkSub = null; }
+      var m = $("#nxpTalkMsgs");
+      if (m) m.innerHTML = "<p class='nxp-note'>Pick a channel to see messages.</p>";
+      loadTalkChannels();
+    };
     loadTalkGroups();
     $("#nxpTalkForm").onsubmit = function (e) {
       e.preventDefault();
@@ -882,9 +890,10 @@
     db.from("channel_messages")
       .select("id,sender_id,body,created_at")
       .eq("channel_id", talkChannelId)
-      .order("created_at", { ascending: true }).limit(100)
+      .order("created_at", { ascending: false }).limit(100)
       .then(function (r) {
         if (r.error) { fail("Loading channel", r.error); return; }
+        r.data = (r.data || []).slice().reverse();
         el.innerHTML = (r.data || []).length ? r.data.map(function (m) {
           return "<p><b>" + esc(nameOf(m.sender_id)) +
             "</b> " + esc(m.body) + "</p>";

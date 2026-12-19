@@ -819,7 +819,7 @@ function timeLabel(mins){
   if(mins<1440) return Math.round(mins/60)+"h";
   return Math.round(mins/1440)+"d";
 }
-function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 
 /* ================= Toast ================= */
 let toastTimer=null;
@@ -1415,11 +1415,11 @@ if(window.innerWidth >= 760){ document.getElementById("chatWrap").classList.add(
      next-config.js holds the project URL + publishable key (public by design;
      RLS protects the data). Never add a secret/service-role key here. -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="next-config.js?v=20261218c"></script>
-<script src="next-supabase.js?v=20261218c"></script>
-<script src="next-live.js?v=20261218c"></script>
-<script src="next-complete.js?v=20261218c"></script>
-<script src="next-platforms.js?v=20261218c"></script>
+<script src="next-config.js?v=20261218d"></script>
+<script src="next-supabase.js?v=20261218d"></script>
+<script src="next-live.js?v=20261218d"></script>
+<script src="next-complete.js?v=20261218d"></script>
+<script src="next-platforms.js?v=20261218d"></script>
 <footer style="text-align:center;padding:18px 12px 90px;font-size:12px;opacity:.65">
   © 2026 NEXT. All rights reserved. NEXT, Clips, Moments, Watch, Live and Talk are original to NEXT — no copying, resale, or reuse of code, name, or design without written permission from the owner.
 </footer>

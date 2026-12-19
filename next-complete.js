@@ -10,7 +10,7 @@
   /* ------------------------------------------------ pure logic (tested) */
   function tokens(s) {
     return String(s || "").toLowerCase().split(/[^a-z0-9#]+/)
-      .filter(function (w) { return w.length > 2; });
+      .filter(function (w) { return w.length > 0; });
   }
   function scoreText(query, text) {
     var q = tokens(query), t = String(text || "").toLowerCase(), score = 0;
@@ -26,7 +26,7 @@
       return { item: it, score: scoreText(query,
         [it.title, it.name, it.body, it.description,
          (it.interests || []).join(" ")].join(" ")) };
-    }).filter(function (x) { return x.score > 0; })
+    }) // keep DB matches; rank, never discard short queries
       .sort(function (a, b) { return b.score - a.score; })
       .map(function (x) { return x.item; });
   }
@@ -62,7 +62,7 @@
   }
   function canMessage(privacy, iFollowThem, theyFollowMe) {
     if (privacy === "nobody") return false;
-    if (privacy === "followers") return !!iFollowThem;
+    if (privacy === "followers") return !!theyFollowMe;
     if (privacy === "friends") return !!(iFollowThem && theyFollowMe);
     return true;
   }
@@ -80,7 +80,7 @@
   var $$ = function (s, r) { return Array.from((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;"); };
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;"); };
   var db = null, me = null, booted = false, db003 = true;
   var myProfile = {}, settings = { feed_mode: "foryou",
     ad_frequency: "normal", show_suggested: true };
@@ -784,7 +784,7 @@
       if (!ok) toast(r.data.display_name +
         " only takes messages from " +
         (r.data.message_privacy === "nobody" ? "nobody new"
-          : r.data.message_privacy) + ". Follow them first.");
+          : r.data.message_privacy) + ".");
       return ok;
     }).catch(function () {
       toast("Couldn't verify message privacy — try again."); return false; });
@@ -815,7 +815,7 @@
         tab.addEventListener("click", function () {
           settings.feed_mode = tab.dataset.mode;
           if (db003) db.from("user_settings").upsert(
-            Object.assign({ user_id: me.id }, settings)).then(function () {});
+            Object.assign({}, settings, { user_id: me.id })).then(function () {});
           setTimeout(applyFeedPrefs, 350);
         });
       });

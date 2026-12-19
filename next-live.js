@@ -18,7 +18,7 @@
   var $$ = function (s, r) { return Array.from((r || document).querySelectorAll(s)); };
   var escH = function (s) { return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;"); };
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;"); };
   var db = null, me = null, myName = "NEXT member";
   var people = {};        // id -> profile row
   var convos = [], activeConvoId = null, convoMembers = {};
@@ -38,14 +38,14 @@
     if (id === me.id) return { name: myName, initials: initials(myName), color: "c1" };
     var p = people[id];
     return p ? { name: p.display_name, initials: initials(p.display_name),
-                 color: p.color || "c2" }
+                 color: /^c[1-8]$/.test(p.color||"") ? p.color : "c2" }
              : { name: "NEXT member", initials: "N", color: "c2" };
   }
   function remember(rows) { (rows || []).forEach(function (p) {
     if (p && p.id) { people[p.id] = p;
       if (typeof PEOPLE !== "undefined") PEOPLE[p.id] = {
         name: p.display_name, initials: initials(p.display_name),
-        color: p.color || "c2", sub: p.username ? "@" + p.username : "NEXT member" }; }
+        color: /^c[1-8]$/.test(p.color||"") ? p.color : "c2", sub: p.username ? "@" + p.username : "NEXT member" }; }
   }); }
   function timeOf(iso) { var d = new Date(iso), h = d.getHours();
     return (h % 12 || 12) + ":" + String(d.getMinutes()).padStart(2, "0") +
@@ -98,6 +98,9 @@
       "<button class='btn btn-ghost' type='button' id='nxCancel'>Cancel</button></div></form>");
     $("#nxCancel").onclick = closeModal;
     $("#nxForm").onsubmit = function (e) { e.preventDefault();
+      if (e.target.dataset.pending) return; e.target.dataset.pending = "1";
+      var sb = e.target.querySelector("[type=submit]");
+      if (sb) sb.disabled = true;
       onSubmit(new FormData(e.target), e.target); };
   }
   function field(name, label, attrs) {
@@ -266,12 +269,19 @@
           ? "In call · " + (Object.keys(call.peers).length + 1) + " people"
           : "Waiting for others to join… share the invite link");
       });
-      return chan.subscribe(function (status) {
-        if (status === "SUBSCRIBED")
+      // supabase-js subscribe() returns the channel, NOT a promise —
+      // .then() on it threw and killed every call/live join instantly.
+      var rung = false;
+      chan.subscribe(function (status) {
+        if (status === "SUBSCRIBED") {
           chan.track({ name: myName, at: Date.now() });
-      }).then(function () {
-        (opts.invite || []).forEach(function (uid) { ring(uid, opts); });
+          if (!rung) { rung = true;
+            (opts.invite || []).forEach(function (uid) { ring(uid, opts); }); }
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          callState("Connection problem — hang up and try again.");
+        }
       });
+      return Promise.resolve();
     }).catch(function (e) { fail("Starting call", e);
       if (opts.liveId) db.from("live_sessions")
         .update({ ended_at: new Date().toISOString() }).eq("id", opts.liveId)
@@ -1256,12 +1266,12 @@
     if (!q) { showView("home"); return; }
     showView("search");
     $("#searchTitle").textContent = "Results for “" + q + "”";
-    var like = "%" + q.replace(/[%_]/g, "") + "%";
+    var like = "%" + q.replace(/[%_,()]/g, "") + "%";
     Promise.all([
-      db.from("profiles").select("*").ilike("display_name", like).limit(10),
+      db.from("profiles").select("*").or("display_name.ilike." + like + ",username.ilike." + like).limit(10),
       db.from("posts").select("id,body,author_id,created_at")
         .ilike("body", like).order("created_at", { ascending: false }).limit(10),
-      db.from("groups").select("*").ilike("name", like).limit(10),
+      db.from("groups").select("*").or("name.ilike." + like + ",description.ilike." + like).limit(10),
       db.from("listings").select("*").ilike("title", like)
         .eq("status", "active").limit(10),
       db.from("follows").select("followee_id").eq("follower_id", me.id),
@@ -1415,7 +1425,9 @@
               owner_id: me.id }).select("*").single()
             .then(function (r) { if (r.error) throw r.error;
               return db.from("group_members")
-                .insert({ group_id: r.data.id, user_id: me.id }); })
+                .insert({ group_id: r.data.id, user_id: me.id })
+                .then(function (r2) { if (r2.error) throw new Error(
+                  "Group made but adding you failed: " + r2.error.message); }); })
             .then(function () { closeModal(); toast("Community created.");
               loadGroups(); })
             .catch(function (err) { fail("Creating group", err); });
@@ -1428,10 +1440,13 @@
       var q = joined
         ? db.from("group_members").delete().eq("group_id", gid).eq("user_id", me.id)
         : db.from("group_members").insert({ group_id: gid, user_id: me.id });
+      t.disabled = true;
       q.then(function (r) { if (r.error) throw r.error;
           toast(joined ? "You left the group." : "Welcome to the group.");
-          loadGroups(); })
-        .catch(function (err) { fail("Group membership", err); });
+          t.textContent = joined ? "Join group" : "Joined ✓ — tap to leave";
+          t.disabled = false; loadGroups(); })
+        .catch(function (err) { t.disabled = false;
+          fail("Group membership", err); });
       return;
     }
     if ((t = e.target.closest("[data-nx-cat]"))) {
@@ -1450,7 +1465,9 @@
     if ((t = e.target.closest("[data-nx-sold]"))) {
       stop(e);
       db.from("listings").update({ status: "sold" }).eq("id", t.dataset.nxSold)
+        .eq("seller_id", me.id).select("id")
         .then(function (r) { if (r.error) throw r.error;
+          if (!r.data || !r.data.length) throw new Error("not your listing");
           toast("Marked sold."); loadMarket(); })
         .catch(function (err) { fail("Marking sold", err); });
       return;
@@ -1510,7 +1527,7 @@
           if (!f) { toast("No photo picked — tap + to add a story."); return; }
           toast("Posting story…");
           upload(f, "story").then(function (url) {
-            return db.from("stories").insert({ author_id: me.id, image_url: url })
+            return db.from("stories").insert({ author_id: me.id, image_url: url, expires_at: new Date(Date.now() + 86400000).toISOString() })
               .then(function (r) { if (r.error) throw r.error; });
           }).then(function () { toast("Story live for 24 hours."); loadStories(); })
             .catch(function (err) { fail("Posting story", err); });
@@ -1561,6 +1578,9 @@
       input.value = ""; sendChat(text);
     } else if (f.id === "sellForm") {
       stop(e);
+      if (f.dataset.pending) return;
+      if (!$("#sellTitle").value.trim()) { toast("Give your listing a title."); return; }
+      f.dataset.pending = "1";
       db.from("listings").insert({ seller_id: me.id,
           title: $("#sellTitle").value.trim(),
           description: "",
@@ -1568,11 +1588,13 @@
           currency: "USD", status: "active",
           category: $("#sellCat").value,
           location: $("#sellLoc").value.trim() })
-        .then(function (r) { if (r.error) throw r.error;
+        .then(function (r) { delete f.dataset.pending;
+          if (r.error) throw r.error;
           f.reset(); f.classList.remove("open");
           toast("Your listing is live on Marketplace — real people can message you.");
           activeCat = "All"; loadMarket(); })
-        .catch(function (err) { fail("Publishing listing", err); });
+        .catch(function (err) { delete f.dataset.pending;
+          fail("Publishing listing", err); });
     } else if (f.id === "adForm") {
       stop(e);
       var biz = $("#adBiz").value.trim(), body = $("#adText").value.trim();
