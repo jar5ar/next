@@ -143,7 +143,19 @@
     ".nxp-chat{max-height:300px;overflow:auto;border:1px solid var(--line,#ccd);" +
     "border-radius:12px;padding:10px;margin:10px 0}.nxp-chat p{margin:4px 0}" +
     ".nxp-input{width:100%;padding:10px;border:1px solid var(--line,#ccd);" +
-    "border-radius:10px;box-sizing:border-box;background:var(--card2,#f4f6fa);color:inherit}";
+    "border-radius:10px;box-sizing:border-box;background:var(--card2,#f4f6fa);color:inherit}" +
+    ".nxp-hub{margin:0 0 14px}.nxp-hub h2{margin:2px 2px 4px;font-size:20px}" +
+    ".nxp-hub .sub{margin:0 2px 10px;opacity:.8;font-size:14px}" +
+    ".nxp-hub-grid{display:grid;grid-template-columns:1fr;gap:10px}" +
+    "@media(min-width:700px){.nxp-hub-grid{grid-template-columns:repeat(3,1fr)}}" +
+    ".nxp-hub-card{border:0;border-radius:18px;padding:16px;color:#fff;text-align:left}" +
+    ".nxp-hub-card h3{margin:0 0 4px;font-size:19px}.nxp-hub-card p{margin:0 0 12px;font-size:14px;opacity:.95}" +
+    ".nxp-hub-card .nxp-row{margin-top:0}.nxp-hub-card button{border:0;border-radius:99px;" +
+    "padding:11px 16px;font-weight:800;cursor:pointer;background:#fff;color:#111;font-size:15px}" +
+    ".nxp-hub-card button.ghost{background:rgba(255,255,255,.25);color:#fff}" +
+    ".nxp-clips-card{background:linear-gradient(135deg,#7c3aed,#db2777)}" +
+    ".nxp-moments-card{background:linear-gradient(135deg,#f59e0b,#ef4444)}" +
+    ".nxp-watch-card{background:linear-gradient(135deg,#1463ff,#0891b2)}";
   document.head.appendChild(css);
 
   var modal = document.createElement("div");
@@ -190,6 +202,64 @@
       (rs[3].data || []).forEach(function (x) { liked[x.post_id] = 1; });
       (rs[4].data || []).forEach(function (x) { saved[x.post_id] = 1; });
     }).catch(function (e) { fail("Loading videos", e); });
+  }
+
+  /* ------------------------------------------------ home hub (visibility)
+     Jared could not find Clips/Moments/Watch: they hid inside the Watch
+     tab / a small stories label. Big cards at the top of Home, wired to
+     the existing flows below — no duplicate handlers. */
+  function goWatch(tab) {
+    injectWatchTabs();
+    var nav = $("[data-nav='watch']");
+    if (nav) nav.click();
+    else if (typeof showView === "function") showView("watch");
+    showTab(tab);
+    window.scrollTo({ top: 0 });
+  }
+  function addMoment() {
+    pickFile("image/*").then(function (f) {
+      if (!f) { toast("No photo picked — tap Add Moment to try again."); return; }
+      toast("Posting your Moment…");
+      uploadBlob(f, "snap", (f.name.split(".").pop() || "jpg").toLowerCase())
+        .then(function (url) {
+          return db.from("stories").insert(
+            { author_id: me.id, image_url: url });
+        }).then(function (r) {
+          if (r.error) throw r.error;
+          toast("Moment live for 24 hours — see it in NEXT Moments below.");
+          var home = $("[data-nav='home']");
+          if (home) home.click(); // next-live refreshes stories on Home
+        }).catch(function (e) { fail("Posting Moment", e); });
+    });
+  }
+  function injectHomeHub() {
+    var home = $("#view-home");
+    if (!home || $("#nxpHomeHub")) return;
+    var hub = document.createElement("div");
+    hub.className = "nxp-hub"; hub.id = "nxpHomeHub";
+    hub.innerHTML =
+      "<h2>Everything on NEXT</h2>" +
+      "<p class='sub'>Short videos, photos & stories, long videos — " +
+      "all right here in one app.</p>" +
+      "<div class='nxp-hub-grid'>" +
+      "<div class='nxp-hub-card nxp-clips-card'><h3>🎬 Clips — short videos</h3>" +
+      "<p>Watch and make quick vertical videos.</p><div class='nxp-row'>" +
+      "<button data-nxp-home='clips'>▶ Watch Clips</button>" +
+      "<button class='ghost' data-nxp-home='record-clip'>⏺ Make a Clip</button>" +
+      "<button class='ghost' data-nxp-home='upload-clip'>＋ Upload</button>" +
+      "</div></div>" +
+      "<div class='nxp-hub-card nxp-moments-card'><h3>📷 Moments — photos & stories</h3>" +
+      "<p>Share photos and 24-hour stories.</p><div class='nxp-row'>" +
+      "<button data-nxp-home='moments'>✨ Open Moments</button>" +
+      "<button class='ghost' data-nxp-home='add-moment'>＋ Add Moment</button>" +
+      "<button class='ghost' data-nxp-home='post-photo'>Post Photo</button>" +
+      "</div></div>" +
+      "<div class='nxp-hub-card nxp-watch-card'><h3>▶️ Watch — long videos</h3>" +
+      "<p>Longer videos, channels and playlists.</p><div class='nxp-row'>" +
+      "<button data-nxp-home='watch'>▶ Open Watch</button>" +
+      "<button class='ghost' data-nxp-home='upload-long'>＋ Upload Video</button>" +
+      "</div></div></div>";
+    home.insertBefore(hub, home.firstChild);
   }
 
   /* ------------------------------------------------ NEXT Clips / Watch / Live tabs */
@@ -496,7 +566,7 @@
           if (r.error) throw r.error;
           toast(kind === "clip" ? "Clip live on NEXT Clips."
                                 : "Video live on NEXT Watch.");
-          showTab(kind === "clip" ? "clips" : "watch");
+          goWatch(kind === "clip" ? "clips" : "watch");
         }).catch(function (e) { fail("Uploading video", e); });
     });
   }
@@ -539,7 +609,7 @@
               return db.from("posts").insert(row);
             }).then(function (r) {
               if (r.error) throw r.error;
-              closeModal(); toast("Clip live on NEXT Clips."); showTab("clips");
+              closeModal(); toast("Clip live on NEXT Clips."); goWatch("clips");
             }).catch(function (e) { fail("Posting clip", e); });
           };
           rec.start();
@@ -703,6 +773,24 @@
   document.addEventListener("click", function (e) {
     if (!me) return;
     var t;
+    if ((t = e.target.closest("[data-nxp-home]"))) {
+      var act = t.dataset.nxpHome;
+      if (act === "clips") goWatch("clips");
+      else if (act === "watch") goWatch("watch");
+      else if (act === "record-clip") recordVideo();
+      else if (act === "upload-clip") uploadVideo("clip");
+      else if (act === "upload-long") uploadVideo("long");
+      else if (act === "add-moment") addMoment();
+      else if (act === "post-photo") {
+        var photoBtn = $("[data-composer-act='photo']");
+        if (photoBtn) photoBtn.click();
+        else toast("Photo button is in the composer below.");
+      } else if (act === "moments") {
+        var stories = $("#storiesRow");
+        if (stories) stories.scrollIntoView({ behavior: "smooth" });
+        toast("NEXT Moments — tap + Your story, or Add Moment above.");
+      }
+      return; }
     if ((t = e.target.closest("[data-nxp-tab]"))) {
       var tab = t.dataset.nxpTab;
       if (tab === "upload-clip") uploadVideo("clip");
@@ -828,6 +916,7 @@
     if (booted && me && me.id === user.id) return;
     if (!window.NEXT || !window.NEXT.db) return;
     db = window.NEXT.db; me = user; booted = true;
+    injectHomeHub();
     loadVideos().then(function () {
       injectWatchTabs(); injectTalk(); injectFeedFilters();
       // NEXT Moments label on the stories row
@@ -836,7 +925,7 @@
         var label = document.createElement("div");
         label.id = "nxpMomentsLabel";
         label.style.cssText = "margin:10px 12px 0;font-weight:800";
-        label.textContent = "✨ NEXT Moments";
+        label.textContent = "✨ NEXT Moments — photos & stories";
         var row = stories.closest(".card") || stories.parentNode;
         if (row && row.parentNode) row.parentNode.insertBefore(label, row);
       }
