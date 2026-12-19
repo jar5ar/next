@@ -36,8 +36,34 @@
       }).sort(function (a, b) { return b.score - a.score; })
       .map(function (x) { return x.v; });
   }
+  /* Every real profile IS a channel — including members with 0 videos.
+     (Old code derived channels from video authors only, so an empty
+     Watch showed no channels at all.) counts: array of videos or an
+     author_id -> count map. Own channel first, then most videos. */
+  function buildChannels(profileList, counts, meId) {
+    var byAuthor = {};
+    if (Array.isArray(counts)) counts.forEach(function (v) {
+      if (v && v.author_id) byAuthor[v.author_id] =
+        (byAuthor[v.author_id] || 0) + 1; });
+    else if (counts) byAuthor = counts;
+    var seen = {}, out = [];
+    (profileList || []).forEach(function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = 1;
+      out.push({ id: p.id,
+        name: p.display_name || "NEXT member",
+        username: p.username || null, avatar_url: p.avatar_url || null,
+        bio: p.bio || "", account_type: p.account_type || "personal",
+        videoCount: byAuthor[p.id] || 0, mine: p.id === meId });
+    });
+    return out.sort(function (a, b) {
+      if (a.mine !== b.mine) return a.mine ? -1 : 1;
+      if (b.videoCount !== a.videoCount) return b.videoCount - a.videoCount;
+      return String(a.name).localeCompare(String(b.name));
+    });
+  }
   var LOGIC = { isShortPost: isShortPost, feedFilter: feedFilter,
-    upNext: upNext };
+    upNext: upNext, buildChannels: buildChannels };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = LOGIC; return;
   }
@@ -51,6 +77,7 @@
     .replace(/"/g, "&quot;"); };
   var db = null, me = null, booted = false, db003 = true;
   var videos = [], profiles = {}, following = {}, liked = {}, saved = {};
+  var videoCounts = {};
   document.addEventListener("next-follow", function (e) {
     if (!e.detail) return;
     if (e.detail.on) following[e.detail.id] = 1;
@@ -174,6 +201,16 @@
   }
 
   /* ------------------------------------------------ data */
+  function ensureOwnProfile() {
+    if (!me || profiles[me.id]) return;
+    var p = (window.NEXT && window.NEXT.profile && window.NEXT.profile()) || {};
+    profiles[me.id] = { id: me.id,
+      display_name: p.display_name ||
+        (me.user_metadata && me.user_metadata.display_name) || "You",
+      username: p.username || null, avatar_url: p.avatar_url || null,
+      bio: p.bio || "", account_type: p.account_type || "personal",
+      interests: p.interests || [] };
+  }
   function loadVideos() {
     return Promise.all([
       db.from("posts").select(
@@ -181,27 +218,44 @@
         .eq("kind", "video").not("video_url", "is", null)
         .is("deleted_at", null)
         .order("created_at", { ascending: false }).limit(60),
-      db.from("profiles").select("id,display_name,username,account_type,interests")
+      db.from("profiles").select(
+        "id,display_name,username,avatar_url,bio,account_type,interests")
         .limit(200),
       db.from("follows").select("followee_id").eq("follower_id", me.id),
       db.from("post_likes").select("post_id").eq("user_id", me.id),
-      db.from("post_saves").select("post_id").eq("user_id", me.id)
+      db.from("post_saves").select("post_id").eq("user_id", me.id),
+      // Real per-channel video counts (not just the latest 60 above).
+      db.from("posts").select("author_id")
+        .eq("kind", "video").not("video_url", "is", null)
+        .is("deleted_at", null).limit(1000)
     ]).then(function (rs) {
-      if (rs[0].error && is003Error(rs[0].error)) {
-        db003 = false;
-        return db.from("posts").select(
-          "id,author_id,body,kind,video_url,image_url,created_at")
-          .eq("kind", "video").not("video_url", "is", null)
-          .is("deleted_at", null)
-          .order("created_at", { ascending: false }).limit(60)
-          .then(function (r) { videos = r.data || []; });
-      }
-      videos = rs[0].data || [];
-      (rs[1].data || []).forEach(function (p) { profiles[p.id] = p; });
-      (rs[2].data || []).forEach(function (x) { following[x.followee_id] = 1; });
-      (rs[3].data || []).forEach(function (x) { liked[x.post_id] = 1; });
-      (rs[4].data || []).forEach(function (x) { saved[x.post_id] = 1; });
-    }).catch(function (e) { fail("Loading videos", e); });
+      profiles = {}; following = {}; liked = {}; saved = {};
+      videoCounts = {};
+      ((rs[5] && rs[5].data) || []).forEach(function (x) {
+        videoCounts[x.author_id] = (videoCounts[x.author_id] || 0) + 1; });
+      var profs = Promise.resolve(rs[1].data || []);
+      if (rs[1].error) // retry with the minimal profile columns
+        profs = db.from("profiles")
+          .select("id,display_name,username").limit(200)
+          .then(function (r) { return r.data || []; });
+      return profs.then(function (list) {
+        list.forEach(function (p) { profiles[p.id] = p; });
+        ensureOwnProfile();
+        if (rs[0].error && is003Error(rs[0].error)) {
+          db003 = false;
+          return db.from("posts").select(
+            "id,author_id,body,kind,video_url,image_url,created_at")
+            .eq("kind", "video").not("video_url", "is", null)
+            .is("deleted_at", null)
+            .order("created_at", { ascending: false }).limit(60)
+            .then(function (r) { videos = r.data || []; });
+        }
+        videos = rs[0].data || [];
+        (rs[2].data || []).forEach(function (x) { following[x.followee_id] = 1; });
+        (rs[3].data || []).forEach(function (x) { liked[x.post_id] = 1; });
+        (rs[4].data || []).forEach(function (x) { saved[x.post_id] = 1; });
+      });
+    }).catch(function (e) { ensureOwnProfile(); fail("Loading videos", e); });
   }
 
   /* ------------------------------------------------ home hub (visibility)
@@ -331,24 +385,126 @@
       }
     });
   }
+  function channelAvatar(c) {
+    if (c.avatar_url)
+      return "<img src='" + esc(c.avatar_url) + "' alt='' " +
+        "style='width:44px;height:44px;border-radius:50%;object-fit:cover'>";
+    return "<span style='width:44px;height:44px;border-radius:50%;" +
+      "background:#1463ff;color:#fff;display:inline-flex;align-items:center;" +
+      "justify-content:center;font-weight:800;font-size:18px'>" +
+      esc(String(c.name || "?").trim().charAt(0).toUpperCase() || "?") +
+      "</span>";
+  }
+  function watchActionsHTML(ownCount, isCreator) {
+    return "<div class='nxp-row'>" +
+      "<button class='btn btn-brand btn-sm' " +
+      "data-nxp-watch-action='create-channel'>" +
+      (isCreator ? "✏️ Edit your channel" : "＋ Create your channel") +
+      "</button>" +
+      "<button class='btn btn-ghost btn-sm' " +
+      "data-nxp-watch-action='upload-first'>⬆️ " +
+      (ownCount ? "Upload video" : "Upload first video") + "</button>" +
+      "<button class='btn btn-ghost btn-sm' " +
+      "data-nxp-watch-action='go-live'>🔴 Go Live</button></div>";
+  }
+  function createChannel() {
+    ensureOwnProfile();
+    var mine = profiles[me.id] || {};
+    var name = prompt("Channel name (shows on your profile too):",
+      mine.display_name && mine.display_name !== "You"
+        ? mine.display_name : "");
+    if (name === null) return;
+    name = name.trim().slice(0, 60);
+    if (!name) { toast("Give your channel a name first."); return; }
+    var about = prompt("About your channel (what do you post?):",
+      mine.bio || "");
+    if (about === null) return;
+    toast("Creating your channel…");
+    db.from("profiles").upsert({ id: me.id, display_name: name,
+      bio: about.trim().slice(0, 300), account_type: "creator" })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        profiles[me.id] = Object.assign({}, mine,
+          { display_name: name, bio: about.trim(),
+            account_type: "creator" });
+        toast("Your NEXT channel is live — upload a video or go live.");
+        renderWatchList();
+      }).catch(function (e) { fail("Creating channel", e); });
+  }
+  function channelPage(id) {
+    var c = buildChannels(Object.values(profiles), videoCounts, me.id)
+      .find(function (x) { return x.id === id; });
+    if (!c) { toast("That channel could not be loaded."); return; }
+    var mine = videos.filter(function (v) { return v.author_id === id; });
+    openModal(
+      "<div class='nxp-row' style='margin-top:0'>" + channelAvatar(c) +
+      "<div><h3 style='margin:0'>" + esc(c.name) + "</h3>" +
+      "<p class='nxp-note' style='margin:2px 0'>" +
+      (c.username ? "@" + esc(c.username) + " · " : "") +
+      (c.videoCount ? c.videoCount + " video(s)" : "No videos yet") +
+      "</p></div></div>" +
+      (c.bio ? "<p>" + esc(c.bio) + "</p>" : "") +
+      (c.mine ? watchActionsHTML(c.videoCount,
+          c.account_type === "creator")
+        : "<div class='nxp-row'>" +
+          "<button class='btn btn-brand btn-sm' data-real-follow='" + c.id +
+          "'>" + (following[c.id] ? "Subscribed ✓" : "Subscribe") + "</button>" +
+          "<button class='btn btn-ghost btn-sm' data-nxc-support='" + c.id +
+          "' data-nxc-name='" + esc(c.name) + "'>Support</button>" +
+          "<button class='btn btn-ghost btn-sm' data-nx-msg='" + c.id +
+          "'>Message channel</button></div>") +
+      "<h4>Videos</h4>" +
+      (mine.length ? mine.map(function (v) {
+        return "<div class='person-row'><div class='who'><b>" +
+          esc(v.title || v.body || "Untitled") + "</b><span>" +
+          new Date(v.created_at).toLocaleDateString() + "</span></div>" +
+          "<button class='btn btn-ghost btn-sm' data-nxp-watch='" + v.id +
+          "'>Watch</button></div>"; }).join("")
+        : "<p class='nxp-note'>" + (c.mine
+            ? "No videos yet — upload your first video or go live above."
+            : "No videos yet. Subscribe and you will see their first one.") +
+          "</p>") +
+      "<div class='nxp-row'><button class='btn btn-brand btn-sm' " +
+      "data-nxp-close>Close</button></div>");
+  }
   function renderWatchList() {
     var panel = $("#nxpPanel"); if (!panel) return;
+    panel.innerHTML = "<div class='card' style='margin:12px;padding:16px'>" +
+      "<b>Loading channels…</b></div>";
     loadVideos().then(function () {
-      var channels = {};
-      videos.forEach(function (v) { channels[v.author_id] = 1; });
+      var channels = buildChannels(Object.values(profiles),
+        videoCounts, me.id);
+      var own = channels.find(function (c) { return c.mine; }) ||
+        { videoCount: 0, account_type: "personal" };
       panel.innerHTML =
-        "<div class='card' style='margin:12px;padding:16px'><h3>Channels</h3>" +
-        (Object.keys(channels).length ? Object.keys(channels).map(function (id) {
-          return "<div class='person-row'><div class='who'><b>" +
-            esc(nameOf(id)) + "</b><span>NEXT channel</span></div>" +
-            (id === me.id ? "<span class='nxp-note'>Your channel</span>"
-              : "<button class='btn btn-brand btn-sm' data-real-follow='" + id +
-                "'>" + (following[id] ? "Subscribed ✓" : "Subscribe") + "</button>" +
-                "<button class='btn btn-ghost btn-sm' data-nxc-support='" + id +
-                "' data-nxc-name='" + esc(nameOf(id)) + "'>Support</button>") +
-            "</div>";
-        }).join("") : "<p class='nxp-note'>Channels appear when members post videos.</p>") +
+        "<div class='card' style='margin:12px;padding:16px'>" +
+        "<h3 style='margin-top:0'>▶️ NEXT Watch</h3>" +
+        "<p class='nxp-note'>Every NEXT member has a channel — yours is " +
+        "ready from your profile, even before your first video.</p>" +
+        watchActionsHTML(own.videoCount, own.account_type === "creator") +
         "</div>" +
+        "<div class='card' style='margin:12px;padding:16px'><h3>Channels</h3>" +
+        (channels.length ? channels.map(function (c) {
+          return "<div class='person-row'>" + channelAvatar(c) +
+            "<button class='who' data-nxp-channel-page='" + c.id + "' " +
+            "style='background:none;border:0;text-align:left;cursor:pointer;" +
+            "color:inherit;padding:0'><b>" + esc(c.name) + "</b><span>" +
+            (c.username ? "@" + esc(c.username) + " · " : "") +
+            (c.videoCount ? c.videoCount + " video(s)"
+                          : "No videos yet") + "</span></button>" +
+            (c.mine ? "<span class='nxp-note'>Your channel</span>"
+              : "<button class='btn btn-brand btn-sm' data-real-follow='" +
+                c.id + "'>" +
+                (following[c.id] ? "Subscribed ✓" : "Subscribe") + "</button>" +
+                "<button class='btn btn-ghost btn-sm' data-nxc-support='" +
+                c.id + "' data-nxc-name='" + esc(c.name) +
+                "'>Support</button>") +
+            "</div>";
+        }).join("")
+        : "<p class='nxp-note'>No member profiles could be loaded — " +
+          "your channel buttons above still work.</p>") +
+        "</div>" +
+        "<h3 style='margin:14px 12px 0'>Videos</h3>" +
         (videos.length ? videos.map(function (v) {
           return "<div class='card' style='margin:12px;padding:12px'>" +
             "<video src='" + esc(v.video_url) + "' preload='metadata' " +
@@ -361,8 +517,12 @@
             "<button class='btn btn-ghost btn-sm' data-nxp-save-playlist='" +
             v.id + "'>Save to playlist</button></div></div>";
         }).join("")
-        : "<div class='card' style='margin:12px;padding:16px'><b>No long videos yet</b>" +
-          "<p class='nxp-note'>Upload one with ＋ Long video.</p></div>") +
+        : "<div class='card' style='margin:12px;padding:16px'>" +
+          "<b>No videos yet — be the first on NEXT Watch</b>" +
+          "<p class='nxp-note'>Channels above are real members. " +
+          "Post the first video, or go live face-to-face.</p>" +
+          watchActionsHTML(own.videoCount,
+            own.account_type === "creator") + "</div>") +
         "<div class='card' style='margin:12px;padding:16px'><h3>Your playlists</h3>" +
         "<div id='nxpPlaylists'>Loading…</div></div>";
       loadPlaylists();
@@ -791,6 +951,18 @@
         toast("NEXT Moments — tap + Your story, or Add Moment above.");
       }
       return; }
+    if ((t = e.target.closest("[data-nxp-watch-action]"))) {
+      var wa = t.dataset.nxpWatchAction;
+      if (wa === "create-channel") createChannel();
+      else if (wa === "upload-first") uploadVideo("long");
+      else if (wa === "go-live") {
+        var liveBtn = $("#goLiveBtn");
+        if (liveBtn) liveBtn.click();
+        else toast("Go Live button is at the top of Watch.");
+      }
+      return; }
+    if ((t = e.target.closest("[data-nxp-channel-page]"))) {
+      channelPage(t.dataset.nxpChannelPage); return; }
     if ((t = e.target.closest("[data-nxp-tab]"))) {
       var tab = t.dataset.nxpTab;
       if (tab === "upload-clip") uploadVideo("clip");
